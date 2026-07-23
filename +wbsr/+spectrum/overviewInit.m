@@ -1,74 +1,67 @@
-function state = overviewInit(capture, stftState, spectrumCfg, sampleCount)
-%OVERVIEWINIT Initialize a bounded time-frequency display summary.
+function state = overviewInit(capture, stft, cfg, sampleCount)
+%OVERVIEWINIT Allocate a bounded matrix for the complete time-frequency view.
 
-arguments
-    capture (1,1) struct
-    stftState (1,1) struct
-    spectrumCfg (1,1) struct
-    sampleCount (1,1) uint64 = capture.sampleCount
+if nargin < 4
+    sampleCount = capture.sampleCount;
 end
 
-offsetHz = stftState.frequencyOffsetHz;
-if capture.analogBandwidthHz > 0
-    validMask = abs(offsetHz) <= capture.analogBandwidthHz / 2;
-else
-    validMask = true(size(offsetHz));
-end
-validIndices = find(validMask);
-if isempty(validIndices)
-    error('wbsr:spectrum:overviewInit:EmptyValidBand', ...
-        'The configured analog bandwidth contains no STFT bins.');
-end
+% Keep only the RF bandwidth that was valid during the capture.
+offsetHz = stft.frequencyOffsetHz;
+validMask = abs(offsetHz) <= capture.analogBandwidthHz / 2;
+validBins = find(validMask);
 
-maxFrequencyBins = spectrumCfg.maxOverviewFrequencyBins;
-validateattributes(maxFrequencyBins, {'numeric'}, ...
-    {'scalar', 'real', 'finite', 'integer', 'positive'});
-frequencyGroupSize = ceil(numel(validIndices) / maxFrequencyBins);
-frequencyGroupCount = ceil(numel(validIndices) / frequencyGroupSize);
+% Several FFT bins may share one display row.
+frequencyGroupSize = ceil(numel(validBins) / cfg.maxFrequencyBins);
+frequencyGroupCount = ceil(numel(validBins) / frequencyGroupSize);
 frequencyHz = zeros(frequencyGroupCount, 1);
-for group = 1:frequencyGroupCount
-    first = (group - 1) * frequencyGroupSize + 1;
-    last = min(group * frequencyGroupSize, numel(validIndices));
-    frequencyHz(group) = capture.centerFrequencyHz + ...
-        mean(offsetHz(validIndices(first:last)));
+
+for groupIndex = 1:frequencyGroupCount
+    first = (groupIndex - 1) * frequencyGroupSize + 1;
+    last = min(groupIndex * frequencyGroupSize, numel(validBins));
+    groupBins = validBins(first:last);
+    frequencyHz(groupIndex) = capture.centerFrequencyHz ...
+        + mean(offsetHz(groupBins));
 end
 
-if sampleCount < uint64(stftState.nfft)
-    expectedFrames = 0;
-else
+% Several STFT frames may also share one display column.
+expectedFrames = 0;
+if sampleCount >= uint64(stft.nfft)
     expectedFrames = 1 + floor( ...
-        (double(sampleCount) - stftState.nfft) / ...
-        stftState.hopSamples);
+        (double(sampleCount) - stft.nfft) / stft.hopSamples);
 end
-maxTimeBins = spectrumCfg.maxOverviewTimeBins;
-validateattributes(maxTimeBins, {'numeric'}, ...
-    {'scalar', 'real', 'finite', 'integer', 'positive'});
-timeGroupSize = max(1, ceil(expectedFrames / maxTimeBins));
-allocatedTimeBins = max(1, ceil(expectedFrames / timeGroupSize));
+timeGroupSize = max(1, ceil(expectedFrames / cfg.maxTimeBins));
+timeBinCount = max(1, ceil(expectedFrames / timeGroupSize));
 
-state = struct( ...
-    'validIndices', validIndices, ...
-    'frequencyGroupSize', frequencyGroupSize, ...
-    'frequencyHz', frequencyHz, ...
-    'timeGroupSize', timeGroupSize, ...
-    'powerDb', nan(frequencyGroupCount, allocatedTimeBins, 'single'), ...
-    'timeSec', nan(1, allocatedTimeBins), ...
-    'sourceSampleStart', zeros(1, allocatedTimeBins, 'uint64'), ...
-    'sourceSampleEnd', zeros(1, allocatedTimeBins, 'uint64'), ...
-    'pendingPower', single(zeros(frequencyGroupCount, 0)), ...
-    'pendingCount', 0, ...
-    'pendingTimeSum', 0, ...
-    'pendingSourceStart', uint64(0), ...
-    'pendingSourceEnd', uint64(0), ...
-    'writtenBins', 0, ...
-    'inputFrames', uint64(0), ...
-    'captureId', capture.captureId, ...
-    'sourcePath', capture.sourcePath, ...
-    'sampleRateHz', capture.sampleRateHz, ...
-    'centerFrequencyHz', capture.centerFrequencyHz, ...
-    'analogBandwidthHz', capture.analogBandwidthHz, ...
-    'nfft', stftState.nfft, ...
-    'hopSamples', stftState.hopSamples, ...
-    'frequencyAggregation', spectrumCfg.overviewFrequencyAggregation, ...
-    'timeAggregation', spectrumCfg.overviewTimeAggregation);
+state.validBins = validBins;
+state.frequencyGroupSize = frequencyGroupSize;
+state.frequencyHz = frequencyHz;
+state.timeGroupSize = timeGroupSize;
+
+state.powerDb = nan(frequencyGroupCount, timeBinCount, 'single');
+state.noiseDb = nan(frequencyGroupCount, timeBinCount, 'single');
+state.excessDb = nan(frequencyGroupCount, timeBinCount, 'single');
+state.noiseConfidence = nan(1, timeBinCount, 'single');
+state.timeSec = nan(1, timeBinCount);
+state.sourceSampleStart = zeros(1, timeBinCount, 'uint64');
+state.sourceSampleEnd = zeros(1, timeBinCount, 'uint64');
+
+state.currentPower = zeros(frequencyGroupCount, 1, 'single');
+state.currentNoiseSum = zeros(frequencyGroupCount, 1, 'single');
+state.currentNoiseCount = zeros(frequencyGroupCount, 1, 'single');
+state.currentExcess = -inf(frequencyGroupCount, 1, 'single');
+state.currentConfidenceSum = single(0);
+state.currentCount = 0;
+state.currentTimeSum = 0;
+state.currentSourceStart = uint64(0);
+state.currentSourceEnd = uint64(0);
+
+state.writtenBins = 0;
+state.inputFrames = uint64(0);
+state.captureId = capture.captureId;
+state.sourcePath = capture.sourcePath;
+state.sampleRateHz = capture.sampleRateHz;
+state.centerFrequencyHz = capture.centerFrequencyHz;
+state.analogBandwidthHz = capture.analogBandwidthHz;
+state.nfft = stft.nfft;
+state.hopSamples = stft.hopSamples;
 end

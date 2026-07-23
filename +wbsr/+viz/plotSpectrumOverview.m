@@ -1,48 +1,74 @@
-function fig = plotSpectrumOverview(overview, varargin)
-%PLOTSPECTRUMOVERVIEW Plot and optionally save a coarse time-frequency map.
+function fig = plotSpectrumOverview(overview, cfg, outputPath)
+%PLOTSPECTRUMOVERVIEW Display spectrum and noise maps, then optionally save.
 
-p = inputParser;
-p.addRequired('overview', @(x) isstruct(x) && isscalar(x));
-p.addParameter('Visible', 'on', ...
-    @(x) any(strcmpi(char(x), {'on', 'off'})));
-p.addParameter('DynamicRangeDb', 80, ...
-    @(x) isnumeric(x) && isscalar(x) && isfinite(x) && x > 0);
-p.addParameter('OutputPath', '', @mustBeTextScalar);
-p.addParameter('ResolutionDpi', 160, ...
-    @(x) isnumeric(x) && isscalar(x) && isfinite(x) && x > 0);
-p.parse(overview, varargin{:});
+if nargin < 3
+    outputPath = '';
+end
 
-if isempty(overview.timeSec) || isempty(overview.rfFrequencyHz)
-    error('wbsr:viz:plotSpectrumOverview:Empty', ...
-        'SpectrumOverview contains no display bins.');
+visibility = 'off';
+if cfg.showFigure
+    visibility = 'on';
 end
 
 fig = figure( ...
-    'Visible', char(p.Results.Visible), ...
+    'Visible', visibility, ...
     'Color', 'w', ...
-    'Name', 'WBSR Coarse Spectrum Overview');
-ax = axes(fig);
-imagesc(ax, overview.timeSec, ...
-    overview.rfFrequencyHz ./ 1e6, overview.powerDb);
-axis(ax, 'xy');
-xlabel(ax, 'Time (s)');
-ylabel(ax, 'RF frequency (MHz)');
-annotationText = sprintf( ...
-    'NFFT %d | frame period %.3f ms | %d x %d display bins', ...
+    'Position', [100, 60, 1400, 900], ...
+    'Name', 'WBSR Spectrum and Noise Overview');
+layout = tiledlayout(fig, 3, 1, ...
+    'TileSpacing', 'compact', ...
+    'Padding', 'compact');
+
+[lowerPowerDb, upperPowerDb] = displayLimits( ...
+    overview.powerDb, cfg.dynamicRangeDb);
+
+powerAxes = nexttile(layout);
+imagesc(powerAxes, overview.timeSec, ...
+    overview.rfFrequencyHz / 1e6, overview.powerDb);
+axis(powerAxes, 'xy');
+ylabel(powerAxes, 'RF (MHz)');
+title(powerAxes, 'Measured coarse spectrum');
+clim(powerAxes, [lowerPowerDb, upperPowerDb]);
+powerColorbar = colorbar(powerAxes);
+powerColorbar.Label.String = 'Power (dBFS/Hz)';
+
+noiseAxes = nexttile(layout);
+noiseImage = imagesc(noiseAxes, overview.timeSec, ...
+    overview.rfFrequencyHz / 1e6, overview.noiseDb);
+noiseImage.AlphaData = isfinite(overview.noiseDb);
+noiseAxes.Color = [0.85, 0.85, 0.85];
+axis(noiseAxes, 'xy');
+ylabel(noiseAxes, 'RF (MHz)');
+title(noiseAxes, 'Estimated noise floor');
+clim(noiseAxes, [lowerPowerDb, upperPowerDb]);
+noiseColorbar = colorbar(noiseAxes);
+noiseColorbar.Label.String = 'Noise (dBFS/Hz)';
+
+excessAxes = nexttile(layout);
+excessImage = imagesc(excessAxes, overview.timeSec, ...
+    overview.rfFrequencyHz / 1e6, overview.excessDb);
+excessImage.AlphaData = isfinite(overview.excessDb);
+excessAxes.Color = [0.85, 0.85, 0.85];
+axis(excessAxes, 'xy');
+xlabel(excessAxes, 'Time (s)');
+ylabel(excessAxes, 'RF (MHz)');
+title(excessAxes, 'Power above estimated noise');
+clim(excessAxes, cfg.excessRangeDb);
+excessColorbar = colorbar(excessAxes);
+excessColorbar.Label.String = 'Excess power (dB)';
+
+colormap(fig, turbo(256));
+linkaxes([powerAxes, noiseAxes, excessAxes], 'xy');
+title(layout, sprintf('WBSR NoiseModel: %s', overview.captureId), ...
+    'Interpreter', 'none');
+
+description = sprintf( ...
+    'NFFT %d | frame period %.3f ms | %d x %d bins | confidence %.0f%%', ...
     overview.nfft, ...
     1000 * overview.hopSamples / overview.sampleRateHz, ...
-    numel(overview.rfFrequencyHz), numel(overview.timeSec));
-title(ax, sprintf('Coarse STFT overview: %s', ...
-    overview.captureId), 'Interpreter', 'none');
-grid(ax, 'off');
-colormap(ax, turbo(256));
-colorbarHandle = colorbar(ax);
-colorbarHandle.Label.String = 'Power spectral density (dBFS/Hz)';
-
-[lowerLimit, upperLimit] = displayLimits( ...
-    overview.powerDb, p.Results.DynamicRangeDb);
-clim(ax, [lowerLimit, upperLimit]);
-text(ax, 0.99, 0.985, annotationText, ...
+    numel(overview.rfFrequencyHz), numel(overview.timeSec), ...
+    100 * overview.noiseConfidence(end));
+text(powerAxes, 0.99, 0.97, description, ...
     'Units', 'normalized', ...
     'HorizontalAlignment', 'right', ...
     'VerticalAlignment', 'top', ...
@@ -52,35 +78,26 @@ text(ax, 0.99, 0.985, annotationText, ...
     'Margin', 2, ...
     'Interpreter', 'none');
 
-outputPath = char(p.Results.OutputPath);
 if ~isempty(outputPath)
-    outputDir = fileparts(outputPath);
-    if ~isempty(outputDir) && exist(outputDir, 'dir') ~= 7
-        mkdir(outputDir);
+    outputDirectory = fileparts(outputPath);
+    if ~isempty(outputDirectory) && ~isfolder(outputDirectory)
+        mkdir(outputDirectory);
     end
-    exportgraphics(fig, outputPath, ...
-        'Resolution', p.Results.ResolutionDpi);
+    exportgraphics(fig, outputPath, 'Resolution', cfg.resolutionDpi);
 end
 end
 
 function [lowerLimit, upperLimit] = displayLimits(powerDb, dynamicRangeDb)
-finiteValues = powerDb(isfinite(powerDb));
-if isempty(finiteValues)
-    lowerLimit = -dynamicRangeDb;
-    upperLimit = 0;
-    return;
-end
+values = powerDb(isfinite(powerDb));
 
 maxSamples = 200000;
-if numel(finiteValues) > maxSamples
-    indices = round(linspace(1, numel(finiteValues), maxSamples));
-    finiteValues = finiteValues(indices);
+if numel(values) > maxSamples
+    indices = round(linspace(1, numel(values), maxSamples));
+    values = values(indices);
 end
-finiteValues = sort(double(finiteValues(:)));
-upperIndex = max(1, ceil(0.995 * numel(finiteValues)));
-upperLimit = finiteValues(upperIndex);
+
+values = sort(double(values(:)));
+upperIndex = max(1, ceil(0.995 * numel(values)));
+upperLimit = values(upperIndex);
 lowerLimit = upperLimit - dynamicRangeDb;
-if lowerLimit == upperLimit
-    lowerLimit = upperLimit - 1;
-end
 end

@@ -1,10 +1,16 @@
 # WBSR MATLAB prototype
 
-当前代码只实现第一个可观察切片：增量读取已知的 112 字节
-BVSP/USRP/CI16 文件，计算稀疏粗 STFT，并输出有界的宽带时频概览。
+当前代码实现了前三个可观察步骤：
 
-它尚未实现噪声模型、CFAR、候选跟踪、DDC、PFB 或制式识别，因此图中的谱线不能
-被解释为已经确认的信号。
+```text
+增量读取 BVSP -> 粗 STFT -> NoiseModel
+```
+
+MATLAB Figure 会同时显示原始功率、估计噪声底和高出噪声底的功率。NoiseModel
+先用频域移动中值排除窄峰，再用“慢速上升、快速下降”的时间跟踪更新背景噪声。
+
+它尚未实现 CFAR、候选跟踪、DDC、PFB 或制式识别，因此图中的高亮区域还不能被
+解释为已经确认的信号。
 
 在 MATLAB 中运行：
 
@@ -20,8 +26,16 @@ run('examples/preview_bvsp.m');
 cfg = wbsr.defaultConfig();
 [overview, report] = wbsr.pipeline.previewFile( ...
     '/home/lzkj/lzkj_workspace/DMR_signal/1.bvsp', ...
-    'Config', cfg, ...
-    'OutputPath', fullfile(pwd, 'artifacts', 'previews', ...
+    cfg);
+```
+
+默认只弹出 Figure，不保存图片。需要保存时再显式传入：
+
+```matlab
+[overview, report] = wbsr.pipeline.previewFile( ...
+    '/home/lzkj/lzkj_workspace/DMR_signal/1.bvsp', ...
+    cfg, ...
+    fullfile(pwd, 'artifacts', 'previews', ...
         '1_coarse_stft.png'));
 ```
 

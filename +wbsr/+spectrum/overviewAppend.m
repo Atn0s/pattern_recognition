@@ -1,62 +1,136 @@
-function state = overviewAppend(state, frames)
-%OVERVIEWAPPEND Add coarse spectrum frames to a bounded overview.
+function state = overviewAppend(state, frames, noiseFrames)
+%OVERVIEWAPPEND Add spectrum and noise frames to the display summary.
 
 frameCount = size(frames.powerLinear, 2);
 if frameCount == 0
     return;
 end
-if ~strcmpi(state.frequencyAggregation, 'max') || ...
-        ~strcmpi(state.timeAggregation, 'max')
-    error('wbsr:spectrum:overviewAppend:Aggregation', ...
-        'The first slice implements max/max overview aggregation only.');
-end
 
-validPower = frames.powerLinear(state.validIndices, :);
-validCount = size(validPower, 1);
-groupCount = numel(state.frequencyHz);
-paddedCount = state.frequencyGroupSize * groupCount;
-padded = zeros(paddedCount, frameCount, 'single');
-padded(1:validCount, :) = validPower;
-grouped = reshape(max(reshape(padded, ...
-    state.frequencyGroupSize, groupCount, frameCount), [], 1), ...
-    groupCount, frameCount);
+groupedPower = groupPower(state, frames.powerLinear);
+groupedNoise = groupNoise(state, noiseFrames.noiseDb);
+groupedExcess = groupExcess(state, noiseFrames.excessDb);
 
-for k = 1:frameCount
-    if state.pendingCount == 0
-        state.pendingPower = grouped(:, k);
-        state.pendingTimeSum = frames.timeCenterSec(k);
-        state.pendingSourceStart = frames.sourceSampleStart(k);
-    else
-        state.pendingPower = max(state.pendingPower, grouped(:, k));
-        state.pendingTimeSum = state.pendingTimeSum + ...
-            frames.timeCenterSec(k);
+for frameIndex = 1:frameCount
+    if state.currentCount == 0
+        state.currentSourceStart = frames.sourceSampleStart(frameIndex);
     end
-    state.pendingSourceEnd = frames.sourceSampleEnd(k);
-    state.pendingCount = state.pendingCount + 1;
+
+    state.currentPower = max( ...
+        state.currentPower, groupedPower(:, frameIndex));
+    state.currentExcess = max( ...
+        state.currentExcess, groupedExcess(:, frameIndex));
+
+    hasNoise = isfinite(groupedNoise(:, frameIndex));
+    state.currentNoiseSum(hasNoise) = state.currentNoiseSum(hasNoise) ...
+        + groupedNoise(hasNoise, frameIndex);
+    state.currentNoiseCount(hasNoise) = ...
+        state.currentNoiseCount(hasNoise) + 1;
+
+    state.currentConfidenceSum = state.currentConfidenceSum ...
+        + noiseFrames.confidence(frameIndex);
+    state.currentTimeSum = state.currentTimeSum ...
+        + frames.timeCenterSec(frameIndex);
+    state.currentSourceEnd = frames.sourceSampleEnd(frameIndex);
+    state.currentCount = state.currentCount + 1;
     state.inputFrames = state.inputFrames + uint64(1);
 
-    if state.pendingCount >= state.timeGroupSize
-        state = commitPending(state);
+    if state.currentCount == state.timeGroupSize
+        state = storeCurrentTimeBin(state);
     end
 end
 end
 
-function state = commitPending(state)
-next = state.writtenBins + 1;
-if next > size(state.powerDb, 2)
-    error('wbsr:spectrum:overviewAppend:Capacity', ...
-        'SpectrumOverview exceeded its precomputed bounded capacity.');
+function groupedPower = groupPower(state, powerLinear)
+validPower = powerLinear(state.validBins, :);
+validBinCount = size(validPower, 1);
+frameCount = size(validPower, 2);
+groupCount = numel(state.frequencyHz);
+
+paddedCount = state.frequencyGroupSize * groupCount;
+paddedPower = zeros(paddedCount, frameCount, 'single');
+paddedPower(1:validBinCount, :) = validPower;
+
+threeDimensional = reshape( ...
+    paddedPower, state.frequencyGroupSize, groupCount, frameCount);
+groupedPower = reshape( ...
+    max(threeDimensional, [], 1), groupCount, frameCount);
 end
 
-state.powerDb(:, next) = single(10 .* log10(max( ...
-    state.pendingPower, realmin('single'))));
-state.timeSec(next) = state.pendingTimeSum / state.pendingCount;
-state.sourceSampleStart(next) = state.pendingSourceStart;
-state.sourceSampleEnd(next) = state.pendingSourceEnd;
-state.writtenBins = next;
-state.pendingPower = single(zeros(numel(state.frequencyHz), 0));
-state.pendingCount = 0;
-state.pendingTimeSum = 0;
-state.pendingSourceStart = uint64(0);
-state.pendingSourceEnd = uint64(0);
+function groupedNoise = groupNoise(state, noiseDb)
+validNoise = noiseDb(state.validBins, :);
+hasValue = isfinite(validNoise);
+validNoise(~hasValue) = 0;
+
+validBinCount = size(validNoise, 1);
+frameCount = size(validNoise, 2);
+groupCount = numel(state.frequencyHz);
+paddedCount = state.frequencyGroupSize * groupCount;
+
+paddedNoise = zeros(paddedCount, frameCount, 'single');
+paddedValueCount = zeros(paddedCount, frameCount, 'single');
+paddedNoise(1:validBinCount, :) = validNoise;
+paddedValueCount(1:validBinCount, :) = single(hasValue);
+
+noiseByGroup = reshape( ...
+    paddedNoise, state.frequencyGroupSize, groupCount, frameCount);
+countByGroup = reshape( ...
+    paddedValueCount, state.frequencyGroupSize, groupCount, frameCount);
+
+noiseSum = reshape(sum(noiseByGroup, 1), groupCount, frameCount);
+valueCount = reshape(sum(countByGroup, 1), groupCount, frameCount);
+
+groupedNoise = nan(groupCount, frameCount, 'single');
+hasValue = valueCount > 0;
+groupedNoise(hasValue) = noiseSum(hasValue) ./ valueCount(hasValue);
+end
+
+function groupedExcess = groupExcess(state, excessDb)
+validExcess = excessDb(state.validBins, :);
+validExcess(~isfinite(validExcess)) = -inf;
+
+validBinCount = size(validExcess, 1);
+frameCount = size(validExcess, 2);
+groupCount = numel(state.frequencyHz);
+paddedCount = state.frequencyGroupSize * groupCount;
+
+paddedExcess = -inf(paddedCount, frameCount, 'single');
+paddedExcess(1:validBinCount, :) = validExcess;
+
+excessByGroup = reshape( ...
+    paddedExcess, state.frequencyGroupSize, groupCount, frameCount);
+groupedExcess = reshape( ...
+    max(excessByGroup, [], 1), groupCount, frameCount);
+end
+
+function state = storeCurrentTimeBin(state)
+column = state.writtenBins + 1;
+
+state.powerDb(:, column) = single( ...
+    10 * log10(max(state.currentPower, realmin('single'))));
+
+hasNoise = state.currentNoiseCount > 0;
+state.noiseDb(hasNoise, column) = ...
+    state.currentNoiseSum(hasNoise) ./ state.currentNoiseCount(hasNoise);
+
+excessDb = state.currentExcess;
+excessDb(~isfinite(excessDb)) = NaN;
+state.excessDb(:, column) = excessDb;
+state.noiseConfidence(column) = ...
+    state.currentConfidenceSum / state.currentCount;
+
+state.timeSec(column) = state.currentTimeSum / state.currentCount;
+state.sourceSampleStart(column) = state.currentSourceStart;
+state.sourceSampleEnd(column) = state.currentSourceEnd;
+state.writtenBins = column;
+
+frequencyBinCount = numel(state.frequencyHz);
+state.currentPower = zeros(frequencyBinCount, 1, 'single');
+state.currentNoiseSum = zeros(frequencyBinCount, 1, 'single');
+state.currentNoiseCount = zeros(frequencyBinCount, 1, 'single');
+state.currentExcess = -inf(frequencyBinCount, 1, 'single');
+state.currentConfidenceSum = single(0);
+state.currentCount = 0;
+state.currentTimeSum = 0;
+state.currentSourceStart = uint64(0);
+state.currentSourceEnd = uint64(0);
 end

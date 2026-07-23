@@ -1,22 +1,11 @@
 function source = fileSourceInit(capture, ioCfg, maxSamples)
 %FILESOURCEINIT Open a CaptureDescriptor as a sequential IqChunk source.
 
-arguments
-    capture (1,1) struct
-    ioCfg (1,1) struct
-    maxSamples (1,1) uint64 = capture.sampleCount
+if nargin < 3
+    maxSamples = capture.sampleCount;
 end
 
-if ~strcmp(capture.sourceFormat, 'bvsp-usrp-ci16')
-    error('wbsr:io:fileSourceInit:UnsupportedFormat', ...
-        'Unsupported source format: %s', capture.sourceFormat);
-end
-
-chunkSamples = max(1, round( ...
-    capture.sampleRateHz * ioCfg.chunkDurationSec));
-validateattributes(chunkSamples, {'numeric'}, ...
-    {'scalar', 'real', 'finite', 'positive', 'integer'}, ...
-    mfilename, 'chunkSamples');
+chunkSamples = round(capture.sampleRateHz * ioCfg.chunkDurationSec);
 
 fid = fopen(capture.sourcePath, 'rb', capture.byteOrder);
 if fid < 0
@@ -26,7 +15,7 @@ end
 if fseek(fid, capture.headerBytes, 'bof') ~= 0
     fclose(fid);
     error('wbsr:io:fileSourceInit:HeaderSeek', ...
-        'Unable to seek past the input header.');
+        'Cannot seek past the BVSP header.');
 end
 
 source = struct( ...
@@ -38,6 +27,5 @@ source = struct( ...
     'chunkSamples', double(chunkSamples), ...
     'totalSamples', min(capture.sampleCount, maxSamples), ...
     'nextSample', uint64(0), ...
-    'nextSequenceNumber', uint64(0), ...
-    'closed', false);
+    'nextSequenceNumber', uint64(0));
 end

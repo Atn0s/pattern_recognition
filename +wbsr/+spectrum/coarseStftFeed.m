@@ -1,104 +1,64 @@
 function [state, frames] = coarseStftFeed(state, chunk)
-%COARSESTFTFEED Consume one contiguous IqChunk.
-%
-% framePeriodSec may produce a hop larger than NFFT. In that case the
-% backend intentionally measures short spectral snapshots at a fixed
-% cadence and discards the intervening samples after they pass the state.
+%COARSESTFTFEED Add one IqChunk and return every complete STFT frame.
 
-if state.flushed
-    error('wbsr:spectrum:coarseStftFeed:Flushed', ...
-        'Cannot feed a flushed STFT state.');
-end
-if chunk.discontinuity
-    error('wbsr:spectrum:coarseStftFeed:Discontinuity', ...
-        'The first preview slice does not accept discontinuous input.');
-end
-if chunk.sourceSampleStart ~= state.expectedNextInput
+if chunk.sourceSampleStart ~= state.expectedChunkStart
     error('wbsr:spectrum:coarseStftFeed:SampleGap', ...
-        'Expected source sample %u but received %u.', ...
-        state.expectedNextInput, chunk.sourceSampleStart);
+        'IqChunks are not continuous.');
 end
-if chunk.sampleRateHz ~= state.sampleRateHz || ...
-        chunk.centerFrequencyHz ~= state.centerFrequencyHz
-    error('wbsr:spectrum:coarseStftFeed:MetadataChanged', ...
-        'Sample rate or center frequency changed within one capture.');
-end
-if numel(chunk.iq) ~= ...
-        double(chunk.sourceSampleEnd - chunk.sourceSampleStart)
-    error('wbsr:spectrum:coarseStftFeed:ChunkLength', ...
-        'IqChunk length does not match its source sample span.');
-end
+state.expectedChunkStart = chunk.sourceSampleEnd;
 
-state.expectedNextInput = chunk.sourceSampleEnd;
-if chunk.sourceSampleEnd <= state.nextFrameStart
+% The buffer only keeps samples that may still be used by a future frame.
+state.bufferIq = [state.bufferIq; chunk.iq];
+
+nextOffset = double(state.nextFrameStart - state.bufferStart);
+samplesNeeded = nextOffset + state.nfft;
+if numel(state.bufferIq) < samplesNeeded
+    state = discardSkippedSamples(state);
     frames = emptyFrames(state);
     return;
 end
 
-takeStart = max(chunk.sourceSampleStart, state.nextFrameStart);
-firstIndex = double(takeStart - chunk.sourceSampleStart) + 1;
-newIq = chunk.iq(firstIndex:end);
+remainingAfterFirst = numel(state.bufferIq) - samplesNeeded;
+frameCount = 1 + floor(remainingAfterFirst / state.hopSamples);
 
-if isempty(state.pendingIq)
-    state.pendingStart = takeStart;
-else
-    expectedAppendStart = state.pendingStart + ...
-        uint64(numel(state.pendingIq));
-    if takeStart ~= expectedAppendStart
-        error('wbsr:spectrum:coarseStftFeed:InternalContinuity', ...
-            'STFT pending-buffer continuity was violated.');
-    end
-end
-state.pendingIq = [state.pendingIq; newIq];
-
-if state.pendingStart < state.nextFrameStart
-    discard = min(numel(state.pendingIq), ...
-        double(state.nextFrameStart - state.pendingStart));
-    state.pendingIq(1:discard) = [];
-    state.pendingStart = state.pendingStart + uint64(discard);
-end
-
-available = numel(state.pendingIq);
-if available < state.nfft
-    frames = emptyFrames(state);
-    return;
-end
-
-frameCount = 1 + floor((available - state.nfft) / state.hopSamples);
 frameIq = complex(single(zeros(state.nfft, frameCount)));
-for k = 1:frameCount
-    first = 1 + (k - 1) * state.hopSamples;
-    frameIq(:, k) = state.pendingIq(first:first + state.nfft - 1);
+for frameIndex = 1:frameCount
+    first = nextOffset + 1 + (frameIndex - 1) * state.hopSamples;
+    last = first + state.nfft - 1;
+    frameIq(:, frameIndex) = state.bufferIq(first:last);
 end
 
-windowed = frameIq .* state.window;
-spectrum = fftshift(fft(windowed, state.nfft, 1), 1);
-powerLinear = (real(spectrum).^2 + imag(spectrum).^2) ./ ...
-    state.powerNormalization;
+windowedIq = frameIq .* state.window;
+fftValues = fftshift(fft(windowedIq, state.nfft, 1), 1);
+powerLinear = (real(fftValues).^2 + imag(fftValues).^2) ...
+    / state.powerScale;
 
-firstFrameStart = state.nextFrameStart;
-frameStartOffsets = uint64((0:frameCount - 1) .* ...
-    state.hopSamples);
-frameStarts = firstFrameStart + frameStartOffsets;
+frameOffsets = uint64((0:frameCount - 1) * state.hopSamples);
+frameStarts = state.nextFrameStart + frameOffsets;
 frameEnds = frameStarts + uint64(state.nfft);
-timeCenterSec = (double(frameStarts) + ...
-    (state.nfft - 1) / 2) ./ state.sampleRateHz;
+timeCenters = (double(frameStarts) + (state.nfft - 1) / 2) ...
+    / state.sampleRateHz;
 
 frames = struct( ...
     'powerLinear', single(powerLinear), ...
     'frequencyOffsetHz', state.frequencyOffsetHz, ...
     'sourceSampleStart', frameStarts, ...
     'sourceSampleEnd', frameEnds, ...
-    'timeCenterSec', timeCenterSec, ...
-    'backend', 'coarse-stft');
+    'timeCenterSec', timeCenters);
 
-state.nextFrameStart = firstFrameStart + ...
-    uint64(frameCount * state.hopSamples);
-discard = min(numel(state.pendingIq), ...
-    double(state.nextFrameStart - state.pendingStart));
-state.pendingIq(1:discard) = [];
-state.pendingStart = state.pendingStart + uint64(discard);
+state.nextFrameStart = state.nextFrameStart ...
+    + uint64(frameCount * state.hopSamples);
 state.frameCount = state.frameCount + uint64(frameCount);
+state = discardSkippedSamples(state);
+end
+
+function state = discardSkippedSamples(state)
+samplesToDiscard = min( ...
+    numel(state.bufferIq), ...
+    double(state.nextFrameStart - state.bufferStart));
+
+state.bufferIq(1:samplesToDiscard) = [];
+state.bufferStart = state.bufferStart + uint64(samplesToDiscard);
 end
 
 function frames = emptyFrames(state)
@@ -107,6 +67,5 @@ frames = struct( ...
     'frequencyOffsetHz', state.frequencyOffsetHz, ...
     'sourceSampleStart', uint64(zeros(1, 0)), ...
     'sourceSampleEnd', uint64(zeros(1, 0)), ...
-    'timeCenterSec', zeros(1, 0), ...
-    'backend', 'coarse-stft');
+    'timeCenterSec', zeros(1, 0));
 end

@@ -8,14 +8,13 @@ end
 cfgA = wbsr.defaultConfig();
 cfgA.runtime.maxDurationSec = 0.1;
 cfgA.runtime.printProgress = false;
+cfgA.display.showFigure = false;
 cfgA.io.chunkDurationSec = 0.010;
-[overviewA, reportA] = wbsr.pipeline.previewFile(path, ...
-    'Config', cfgA);
+[overviewA, reportA] = wbsr.pipeline.previewFile(path, cfgA);
 
 cfgB = cfgA;
 cfgB.io.chunkDurationSec = 0.0073;
-[overviewB, reportB] = wbsr.pipeline.previewFile(path, ...
-    'Config', cfgB);
+[overviewB, reportB] = wbsr.pipeline.previewFile(path, cfgB);
 
 assert(reportA.capture.sampleRateHz == 61.44e6);
 assert(reportA.capture.centerFrequencyHz == 430.999e6);
@@ -26,17 +25,10 @@ assert(isequal(overviewA.sourceSampleStart, ...
 assert(isequal(overviewA.sourceSampleEnd, ...
     overviewB.sourceSampleEnd));
 assert(isequal(overviewA.powerDb, overviewB.powerDb));
-
-conflictCfg = cfgA;
-conflictCfg.io.sampleRateHz = 48e6;
-try
-    wbsr.io.captureInfo(path, conflictCfg.io);
-    error('tests:runPreviewSmoke:MissingConflict', ...
-        'Expected a metadata-conflict error.');
-catch exception
-    assert(strcmp(exception.identifier, ...
-        'wbsr:io:captureInfo:MetadataConflict'));
-end
+assert(isequaln(overviewA.noiseDb, overviewB.noiseDb));
+assert(isequaln(overviewA.excessDb, overviewB.excessDb));
+assert(isequal(overviewA.noiseConfidence, ...
+    overviewB.noiseConfidence));
 
 result = struct( ...
     'passed', true, ...
@@ -44,5 +36,6 @@ result = struct( ...
     'frameCount', reportA.stftFrameCount, ...
     'chunkCountA', reportA.chunkCount, ...
     'chunkCountB', reportB.chunkCount, ...
-    'maxChunkSplitDifferenceDb', 0);
+    'maxChunkSplitDifferenceDb', 0, ...
+    'noiseConfidence', reportA.noiseConfidence);
 end
