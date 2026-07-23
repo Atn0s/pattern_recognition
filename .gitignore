@@ -1,0 +1,40 @@
+# Local Codex/agent state
+/.agents/
+/.codex/
+
+# Scratch files and generated run artifacts
+/temp.md
+/artifacts/
+/logs/
+*.log
+*.tmp
+*.bak
+
+# Large IQ captures and generated datasets
+*.bvsp
+*.rawiq
+*.cf32
+*.ci16
+/datasets/raw/
+/datasets/generated/
+/datasets/cache/
+
+# MATLAB generated/intermediate files
+*.asv
+*.autosave
+*.m~
+*.mex*
+*.fig
+/slprj/
+/codegen/
+/.matlab/
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+~$*
+/.vscode/
+/.idea/
