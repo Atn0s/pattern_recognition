@@ -1,30 +1,28 @@
-function fig = plotSpectrumOverview(overview, cfg, outputPath)
-%PLOTSPECTRUMOVERVIEW Display spectrum and noise maps, then optionally save.
+function figureHandle = plotSpectrumOverview(overview, displayConfig, outputPath)
+%PLOTSPECTRUMOVERVIEW 弹出频谱、噪声底和超噪声功率图。
+%
+% overview 中三个矩阵的行对应 RF 频率，列对应时间。outputPath 为空时不保存文件；showFigure 为 false 时创建隐藏 Figure 供导出使用。
 
 if nargin < 3
     outputPath = '';
 end
 
-visibility = 'off';
-if cfg.showFigure
-    visibility = 'on';
+figureVisibility = 'off';
+if displayConfig.showFigure
+    figureVisibility = 'on';
 end
 
-fig = figure( ...
-    'Visible', visibility, ...
-    'Color', 'w', ...
+figureHandle = figure('Visible', figureVisibility, 'Color', 'w', ...
     'Position', [100, 60, 1400, 900], ...
     'Name', 'WBSR Spectrum and Noise Overview');
-layout = tiledlayout(fig, 3, 1, ...
-    'TileSpacing', 'compact', ...
-    'Padding', 'compact');
+layout = tiledlayout(figureHandle, 3, 1, 'TileSpacing', 'compact', 'Padding', 'compact');
 
-[lowerPowerDb, upperPowerDb] = displayLimits( ...
-    overview.powerDb, cfg.dynamicRangeDb);
+% 原始功率和噪声底共用色阶，二者的绝对 dB 值才能直接比较。
+[lowerPowerDb, upperPowerDb] = powerDisplayLimits(overview.powerDb, displayConfig.powerRangeDb, ...
+    displayConfig.typicalPowerColorPosition);
 
 powerAxes = nexttile(layout);
-imagesc(powerAxes, overview.timeSec, ...
-    overview.rfFrequencyHz / 1e6, overview.powerDb);
+imagesc(powerAxes, overview.timeSec, overview.rfFrequencyHz / 1e6, overview.powerDb);
 axis(powerAxes, 'xy');
 ylabel(powerAxes, 'RF (MHz)');
 title(powerAxes, 'Measured coarse spectrum');
@@ -33,9 +31,8 @@ powerColorbar = colorbar(powerAxes);
 powerColorbar.Label.String = 'Power (dBFS/Hz)';
 
 noiseAxes = nexttile(layout);
-noiseImage = imagesc(noiseAxes, overview.timeSec, ...
-    overview.rfFrequencyHz / 1e6, overview.noiseDb);
-noiseImage.AlphaData = isfinite(overview.noiseDb);
+noiseImage = imagesc(noiseAxes, overview.timeSec, overview.rfFrequencyHz / 1e6, overview.noiseFloorDb);
+noiseImage.AlphaData = isfinite(overview.noiseFloorDb);
 noiseAxes.Color = [0.85, 0.85, 0.85];
 axis(noiseAxes, 'xy');
 ylabel(noiseAxes, 'RF (MHz)');
@@ -44,38 +41,30 @@ clim(noiseAxes, [lowerPowerDb, upperPowerDb]);
 noiseColorbar = colorbar(noiseAxes);
 noiseColorbar.Label.String = 'Noise (dBFS/Hz)';
 
-excessAxes = nexttile(layout);
-excessImage = imagesc(excessAxes, overview.timeSec, ...
-    overview.rfFrequencyHz / 1e6, overview.excessDb);
-excessImage.AlphaData = isfinite(overview.excessDb);
-excessAxes.Color = [0.85, 0.85, 0.85];
-axis(excessAxes, 'xy');
-xlabel(excessAxes, 'Time (s)');
-ylabel(excessAxes, 'RF (MHz)');
-title(excessAxes, 'Power above estimated noise');
-clim(excessAxes, cfg.excessRangeDb);
-excessColorbar = colorbar(excessAxes);
-excessColorbar.Label.String = 'Excess power (dB)';
+powerAboveNoiseAxes = nexttile(layout);
+powerAboveNoiseImage = imagesc(powerAboveNoiseAxes, overview.timeSec, ...
+    overview.rfFrequencyHz / 1e6, overview.powerAboveNoiseDb);
+powerAboveNoiseImage.AlphaData = isfinite(overview.powerAboveNoiseDb);
+powerAboveNoiseAxes.Color = [0.85, 0.85, 0.85];
+axis(powerAboveNoiseAxes, 'xy');
+xlabel(powerAboveNoiseAxes, 'Time (s)');
+ylabel(powerAboveNoiseAxes, 'RF (MHz)');
+title(powerAboveNoiseAxes, 'Power above estimated noise');
+clim(powerAboveNoiseAxes, displayConfig.powerAboveNoiseRangeDb);
+powerAboveNoiseColorbar = colorbar(powerAboveNoiseAxes);
+powerAboveNoiseColorbar.Label.String = 'Power above noise (dB)';
 
-colormap(fig, turbo(256));
-linkaxes([powerAxes, noiseAxes, excessAxes], 'xy');
-title(layout, sprintf('WBSR NoiseModel: %s', overview.captureId), ...
-    'Interpreter', 'none');
+colormap(figureHandle, turbo(256));
+linkaxes([powerAxes, noiseAxes, powerAboveNoiseAxes], 'xy');
+title(layout, sprintf('WBSR NoiseModel: %s', overview.captureId), 'Interpreter', 'none');
 
-description = sprintf( ...
-    'NFFT %d | frame period %.3f ms | %d x %d bins | confidence %.0f%%', ...
-    overview.nfft, ...
-    1000 * overview.hopSamples / overview.sampleRateHz, ...
+description = sprintf('NFFT %d | frame period %.3f ms | %d x %d bins | maturity %.0f%%', ...
+    overview.nfft, 1000 * overview.hopSamples / overview.sampleRateHz, ...
     numel(overview.rfFrequencyHz), numel(overview.timeSec), ...
-    100 * overview.noiseConfidence(end));
-text(powerAxes, 0.99, 0.97, description, ...
-    'Units', 'normalized', ...
-    'HorizontalAlignment', 'right', ...
-    'VerticalAlignment', 'top', ...
-    'FontSize', 8, ...
-    'Color', 'k', ...
-    'BackgroundColor', 'w', ...
-    'Margin', 2, ...
+    100 * overview.noiseModelMaturity(end));
+text(powerAxes, 0.99, 0.97, description, 'Units', 'normalized', ...
+    'HorizontalAlignment', 'right', 'VerticalAlignment', 'top', ...
+    'FontSize', 8, 'Color', 'k', 'BackgroundColor', 'w', 'Margin', 2, ...
     'Interpreter', 'none');
 
 if ~isempty(outputPath)
@@ -83,21 +72,23 @@ if ~isempty(outputPath)
     if ~isempty(outputDirectory) && ~isfolder(outputDirectory)
         mkdir(outputDirectory);
     end
-    exportgraphics(fig, outputPath, 'Resolution', cfg.resolutionDpi);
+    exportgraphics(figureHandle, outputPath, 'Resolution', displayConfig.exportResolutionDpi);
 end
 end
 
-function [lowerLimit, upperLimit] = displayLimits(powerDb, dynamicRangeDb)
-values = powerDb(isfinite(powerDb));
+function [lowerPowerDb, upperPowerDb] = powerDisplayLimits(powerDb, powerRangeDb, typicalPowerColorPosition)
+finitePowerDb = powerDb(isfinite(powerDb));
 
-maxSamples = 200000;
-if numel(values) > maxSamples
-    indices = round(linspace(1, numel(values), maxSamples));
-    values = values(indices);
+% 大矩阵只均匀抽样用于计算中位数，避免绘图统计成为主要耗时。
+maximumStatisticsSampleCount = 200000;
+if numel(finitePowerDb) > maximumStatisticsSampleCount
+    statisticsSampleIndices = round(linspace(1, numel(finitePowerDb), maximumStatisticsSampleCount));
+    finitePowerDb = finitePowerDb(statisticsSampleIndices);
 end
 
-values = sort(double(values(:)));
-upperIndex = max(1, ceil(0.995 * numel(values)));
-upperLimit = values(upperIndex);
-lowerLimit = upperLimit - dynamicRangeDb;
+% 中位功率代表典型背景；把它放在黄绿色附近，避免不同录制增益下整图
+% 过度偏红或偏蓝。
+typicalPowerDb = median(double(finitePowerDb(:)));
+lowerPowerDb = typicalPowerDb - typicalPowerColorPosition * powerRangeDb;
+upperPowerDb = lowerPowerDb + powerRangeDb;
 end

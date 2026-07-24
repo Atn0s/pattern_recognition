@@ -1,9 +1,11 @@
-function [overview, report] = previewFile(path, cfg, outputPath)
-%PREVIEWFILE Read one IQ file and build a coarse time-frequency view.
+function [overview, report] = previewFile(sourcePath, cfg, outputPath)
+%PREVIEWFILE 增量读取一个 IQ 文件，生成粗频谱和噪声底预览。
 %
-% overview = wbsr.pipeline.previewFile(path)
-% overview = wbsr.pipeline.previewFile(path, cfg)
-% overview = wbsr.pipeline.previewFile(path, cfg, outputPath)
+% sourcePath 是完整输入文件路径。overview 是有界显示摘要，不保存原始宽带 IQ；report 记录本次处理范围和运行时间。
+%
+% overview = wbsr.pipeline.previewFile(sourcePath)
+% overview = wbsr.pipeline.previewFile(sourcePath, cfg)
+% overview = wbsr.pipeline.previewFile(sourcePath, cfg, outputPath)
 
 if nargin < 2
     cfg = wbsr.defaultConfig();
@@ -12,78 +14,78 @@ if nargin < 3
     outputPath = '';
 end
 
-capture = wbsr.io.captureInfo(path, cfg.io);
+capture = wbsr.io.captureInfo(sourcePath, cfg.io);
 
-sampleCount = capture.sampleCount;
+% maxDurationSec 只截短本次处理范围，不改变文件中的原始样点坐标。
+processedSourceSampleCount = capture.sampleCount;
 if isfinite(cfg.runtime.maxDurationSec)
-    requestedSamples = uint64( ...
-        floor(cfg.runtime.maxDurationSec * capture.sampleRateHz));
-    sampleCount = min(sampleCount, requestedSamples);
+    durationLimitedSampleCount = uint64(floor(cfg.runtime.maxDurationSec * capture.sampleRateHz));
+    processedSourceSampleCount = min(processedSourceSampleCount, durationLimitedSampleCount);
 end
 
-source = wbsr.io.fileSourceInit(capture, cfg.io, sampleCount);
-% MATLAB's onCleanup plays the same role as an RAII file guard in C++.
-closeFileWhenDone = onCleanup(@() wbsr.io.fileSourceClose(source));
+fileSource = wbsr.io.fileSourceInit(capture, cfg.io, processedSourceSampleCount);
 
-stft = wbsr.spectrum.coarseStftInit(capture, cfg.spectrum);
-noise = wbsr.noise.noiseModelInit(capture, stft, cfg.noise);
-overviewState = wbsr.spectrum.overviewInit( ...
-    capture, stft, cfg.spectrum, sampleCount);
+% 即使处理中途报错也要关闭文件；onCleanup 对应 C++ 中的 RAII 资源守卫。
+closeFileWhenDone = onCleanup(@() wbsr.io.fileSourceClose(fileSource));
 
-timer = tic;
-chunkCount = uint64(0);
+stftState = wbsr.spectrum.coarseStftInit(capture, cfg.spectrum);
+noiseState = wbsr.noise.noiseModelInit(capture, stftState, cfg.noise);
+overviewState = wbsr.spectrum.overviewInit(capture, stftState, cfg.spectrum, processedSourceSampleCount);
+
+processingTimer = tic;
+inputChunkCount = uint64(0);
 nextProgressPercent = 10;
-done = false;
+sourceEnded = false;
 
-while ~done
-    [source, chunk, done] = wbsr.io.fileSourceRead(source);
-    if isempty(chunk)
+% 所有模块按 Chunk 依次更新状态，但频谱 Frame 的位置只由 STFT 决定。
+while ~sourceEnded
+    [fileSource, iqChunk, sourceEnded] = wbsr.io.fileSourceRead(fileSource);
+    if isempty(iqChunk)
         continue;
     end
 
-    [stft, frames] = wbsr.spectrum.coarseStftFeed(stft, chunk);
-    [noise, noiseFrames] = wbsr.noise.noiseModelFeed(noise, frames);
-    overviewState = wbsr.spectrum.overviewAppend( ...
-        overviewState, frames, noiseFrames);
-    chunkCount = chunkCount + uint64(1);
+    [stftState, spectrumFrames] = wbsr.spectrum.coarseStftFeed(stftState, iqChunk);
+    [noiseState, noiseFrames] = wbsr.noise.noiseModelFeed(noiseState, spectrumFrames);
+    overviewState = wbsr.spectrum.overviewAppend(overviewState, spectrumFrames, noiseFrames);
+    inputChunkCount = inputChunkCount + uint64(1);
 
     if cfg.runtime.printProgress
-        percent = floor(100 * double(chunk.sourceSampleEnd) ...
-            / double(sampleCount));
-        while percent >= nextProgressPercent
+        processedPercent = floor(100 * double(iqChunk.sourceSampleEnd) / double(processedSourceSampleCount));
+        while processedPercent >= nextProgressPercent
             fprintf('WBSR preview: %3d%%\n', nextProgressPercent);
             nextProgressPercent = nextProgressPercent + 10;
         end
     end
 end
 
-[stft, flushReport] = wbsr.spectrum.coarseStftFlush(stft);
+[stftState, stftFlushReport] = wbsr.spectrum.coarseStftFlush(stftState);
 overview = wbsr.spectrum.overviewFinalize(overviewState);
-elapsedSec = toc(timer);
+elapsedSec = toc(processingTimer);
 
-shouldPlot = cfg.display.showFigure || ~isempty(outputPath);
-if shouldPlot
-    fig = wbsr.viz.plotSpectrumOverview( ...
-        overview, cfg.display, outputPath);
+% 无输出路径时只弹窗；隐藏 Figure 时仍允许显式保存诊断图。
+shouldCreateFigure = cfg.display.showFigure || ~isempty(outputPath);
+if shouldCreateFigure
+    figureHandle = wbsr.viz.plotSpectrumOverview(overview, cfg.display, outputPath);
     if ~cfg.display.showFigure
-        close(fig);
+        close(figureHandle);
     end
 end
 
-processedDurationSec = double(sampleCount) / capture.sampleRateHz;
-report = struct( ...
-    'capture', capture, ...
-    'processedSamples', sampleCount, ...
-    'processedDurationSec', processedDurationSec, ...
-    'chunkCount', chunkCount, ...
-    'stftFrameCount', stft.frameCount, ...
-    'overviewTimeBins', numel(overview.timeSec), ...
-    'overviewFrequencyBins', numel(overview.rfFrequencyHz), ...
-    'noiseWindowBins', noise.windowBins, ...
-    'noiseConfidence', noise.confidence, ...
-    'discardedTailSamples', flushReport.discardedTailSamples, ...
-    'elapsedSec', elapsedSec, ...
-    'processingToSignalRatio', elapsedSec / processedDurationSec, ...
-    'figureDisplayed', cfg.display.showFigure, ...
-    'outputPath', outputPath);
+processedDurationSec = double(processedSourceSampleCount) / capture.sampleRateHz;
+
+% report 只描述本次运行，不包含逐 Frame 中间数据。
+report.capture = capture;
+report.processedSourceSampleCount = processedSourceSampleCount;
+report.processedDurationSec = processedDurationSec;
+report.inputChunkCount = inputChunkCount;
+report.stftFrameCount = stftState.frameCount;
+report.overviewTimeBinCount = numel(overview.timeSec);
+report.overviewFrequencyBinCount = numel(overview.rfFrequencyHz);
+report.noiseMedianWindowBinCount = noiseState.medianWindowBinCount;
+report.noiseModelMaturity = noiseState.maturity;
+report.discardedTailSampleCount = stftFlushReport.discardedTailSampleCount;
+report.elapsedSec = elapsedSec;
+report.processingToSignalRatio = elapsedSec / processedDurationSec;
+report.figureWasDisplayed = cfg.display.showFigure;
+report.outputPath = outputPath;
 end

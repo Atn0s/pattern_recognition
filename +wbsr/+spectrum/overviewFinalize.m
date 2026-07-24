@@ -1,47 +1,47 @@
 function overview = overviewFinalize(state)
-%OVERVIEWFINALIZE Store the final partial group and return public data.
+%OVERVIEWFINALIZE 写入最后一组 Frame，并返回有界的公开显示数据。
 
-if state.currentCount > 0
-    column = state.writtenBins + 1;
+% 文件结束时最后一组可能不足 framesPerDisplayColumn，但仍包含有效
+% Frame，必须写入 Overview，避免丢失录制末尾的信号。
+if state.pendingFrameCount > 0
+    timeBinIndex = state.writtenTimeBinCount + 1;
 
-    state.powerDb(:, column) = single( ...
-        10 * log10(max(state.currentPower, realmin('single'))));
+    state.powerDb(:, timeBinIndex) = single(10 * log10(max(state.pendingPowerMaximumLinear, realmin('single'))));
 
-    hasNoise = state.currentNoiseCount > 0;
-    state.noiseDb(hasNoise, column) = ...
-        state.currentNoiseSum(hasNoise) ...
-        ./ state.currentNoiseCount(hasNoise);
+    hasNoiseEstimate = state.pendingNoiseValueCount > 0;
+    state.noiseFloorDb(hasNoiseEstimate, timeBinIndex) = state.pendingNoiseFloorSumDb(hasNoiseEstimate) ...
+        ./ state.pendingNoiseValueCount(hasNoiseEstimate);
 
-    excessDb = state.currentExcess;
-    excessDb(~isfinite(excessDb)) = NaN;
-    state.excessDb(:, column) = excessDb;
-    state.noiseConfidence(column) = ...
-        state.currentConfidenceSum / state.currentCount;
+    powerAboveNoiseDb = state.pendingPowerAboveNoiseMaximumDb;
+    powerAboveNoiseDb(~isfinite(powerAboveNoiseDb)) = NaN;
+    state.powerAboveNoiseDb(:, timeBinIndex) = powerAboveNoiseDb;
+    state.noiseModelMaturity(timeBinIndex) = state.pendingMaturitySum / state.pendingFrameCount;
 
-    state.timeSec(column) = state.currentTimeSum / state.currentCount;
-    state.sourceSampleStart(column) = state.currentSourceStart;
-    state.sourceSampleEnd(column) = state.currentSourceEnd;
-    state.writtenBins = column;
+    state.timeSec(timeBinIndex) = state.pendingCenterTimeSumSec / state.pendingFrameCount;
+    state.sourceSampleStart(timeBinIndex) = state.pendingSourceSampleStart;
+    state.sourceSampleEnd(timeBinIndex) = state.pendingSourceSampleEnd;
+    state.writtenTimeBinCount = timeBinIndex;
 end
 
-usedColumns = 1:state.writtenBins;
-overview = struct( ...
-    'captureId', state.captureId, ...
-    'sourcePath', state.sourcePath, ...
-    'sampleRateHz', state.sampleRateHz, ...
-    'centerFrequencyHz', state.centerFrequencyHz, ...
-    'analogBandwidthHz', state.analogBandwidthHz, ...
-    'timeSec', state.timeSec(usedColumns), ...
-    'rfFrequencyHz', state.frequencyHz, ...
-    'powerDb', state.powerDb(:, usedColumns), ...
-    'noiseDb', state.noiseDb(:, usedColumns), ...
-    'excessDb', state.excessDb(:, usedColumns), ...
-    'noiseConfidence', state.noiseConfidence(usedColumns), ...
-    'sourceSampleStart', state.sourceSampleStart(usedColumns), ...
-    'sourceSampleEnd', state.sourceSampleEnd(usedColumns), ...
-    'nfft', state.nfft, ...
-    'hopSamples', state.hopSamples, ...
-    'inputFrameCount', state.inputFrames, ...
-    'aggregationMethod', ...
-    'maximum power/excess, average noise');
+usedTimeBinIndices = 1:state.writtenTimeBinCount;
+
+% 三个矩阵的行对应 rfFrequencyHz，列对应 timeSec。源样点范围仍使用
+% 零基半开区间，可从显示列追溯到输入文件。
+overview.captureId = state.captureId;
+overview.sourcePath = state.sourcePath;
+overview.sampleRateHz = state.sampleRateHz;
+overview.centerFrequencyHz = state.centerFrequencyHz;
+overview.analogBandwidthHz = state.analogBandwidthHz;
+overview.timeSec = state.timeSec(usedTimeBinIndices);
+overview.rfFrequencyHz = state.displayFrequencyHz;
+overview.powerDb = state.powerDb(:, usedTimeBinIndices);
+overview.noiseFloorDb = state.noiseFloorDb(:, usedTimeBinIndices);
+overview.powerAboveNoiseDb = state.powerAboveNoiseDb(:, usedTimeBinIndices);
+overview.noiseModelMaturity = state.noiseModelMaturity(usedTimeBinIndices);
+overview.sourceSampleStart = state.sourceSampleStart(usedTimeBinIndices);
+overview.sourceSampleEnd = state.sourceSampleEnd(usedTimeBinIndices);
+overview.nfft = state.nfft;
+overview.hopSamples = state.hopSamples;
+overview.inputFrameCount = state.inputFrameCount;
+overview.aggregationMethod = 'maximum measured/above-noise power; average noise floor';
 end

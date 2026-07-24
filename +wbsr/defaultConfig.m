@@ -1,29 +1,59 @@
 function cfg = defaultConfig()
-%DEFAULTCONFIG Settings used by the current spectrum preview.
+%DEFAULTCONFIG 当前宽带频谱预览使用的默认配置。
 
+% 以下三个字段是可选的射频参数覆盖值；空数组表示使用 BVSP 文件头。
 cfg.io.sampleRateHz = [];
 cfg.io.centerFrequencyHz = [];
 cfg.io.analogBandwidthHz = [];
+
+% CI16 转换为 single IQ 时使用的除数，32768 对应 int16 的满量程。
 cfg.io.iqScale = 32768;
+
+% 每次文件读取覆盖的信号时长，只影响 I/O 批量，不改变 STFT 帧位置。
 cfg.io.chunkDurationSec = 0.010;
 
+% 一个 STFT Frame 使用的复数 IQ 样点数，也是每帧的 FFT bin 数。
 cfg.spectrum.nfft = 8192;
+
+% 相邻 STFT Frame 起点的时间间隔，决定粗频谱的时间采样周期。
 cfg.spectrum.framePeriodSec = 0.001;
-cfg.spectrum.maxFrequencyBins = 4096;
-cfg.spectrum.maxTimeBins = 2000;
 
-cfg.noise.frequencyWindowHz = 400e3;
-cfg.noise.riseTimeSec = 1.0;
-cfg.noise.fallTimeSec = 0.1;
-cfg.noise.confidenceTimeSec = 0.1;
-cfg.noise.dcGuardHz = 30e3;
-cfg.noise.edgeGuardHz = 100e3;
+% Overview 最多保留的频率行数和时间列数；只限制显示内存。
+cfg.spectrum.maxDisplayFrequencyBins = 4096;
+cfg.spectrum.maxDisplayTimeBins = 2000;
 
+% 频域移动中值窗口宽度。它用于估计局部背景，不是无线信道带宽。
+cfg.noise.medianWindowHz = 400e3;
+
+% 噪声底上升和下降的时间常数。上升较慢可避免持续信号被快速吸收。
+cfg.noise.riseTimeConstantSec = 1.0;
+cfg.noise.fallTimeConstantSec = 0.1;
+
+% 模型积累这么长的输入后 maturity 达到 1；它不是识别置信概率。
+cfg.noise.maturityTimeSec = 0.1;
+
+% DC 两侧不参与噪声学习的半宽，以及模拟带宽每侧排除的边缘宽度。
+cfg.noise.dcGuardHalfWidthHz = 30e3;
+cfg.noise.edgeGuardWidthHz = 100e3;
+
+% true 时弹出 Figure；即使为 false，指定 outputPath 仍会创建并保存图。
 cfg.display.showFigure = true;
-cfg.display.resolutionDpi = 160;
-cfg.display.dynamicRangeDb = 80;
-cfg.display.excessRangeDb = [-6, 30];
 
+% 保存图片时使用的分辨率，不影响屏幕中的 Figure。
+cfg.display.exportResolutionDpi = 160;
+
+% 前两张功率图的完整色阶跨度。
+cfg.display.powerRangeDb = 80;
+
+% 典型背景功率在色图中的相对位置；0.55 对应黄绿色附近。
+cfg.display.typicalPowerColorPosition = 0.55;
+
+% 第三张超噪声图固定显示的 [下限, 上限] dB。
+cfg.display.powerAboveNoiseRangeDb = [-6, 30];
+
+% 最多处理的信号时长；inf 表示处理整个输入文件。
 cfg.runtime.maxDurationSec = inf;
+
+% true 时每完成输入文件的 10% 打印一次进度。
 cfg.runtime.printProgress = true;
 end

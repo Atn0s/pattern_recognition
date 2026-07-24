@@ -1,46 +1,44 @@
-function [state, output] = noiseModelFeed(state, frames)
-%NOISEMODELFEED Estimate noise for each new coarse-spectrum frame.
+function [state, noiseFrames] = noiseModelFeed(state, spectrumFrames)
+%NOISEMODELFEED 为新产生的粗频谱 Frame 估计背景噪声。
 %
-% A moving median removes narrow spectral peaks. The remaining background
-% is then followed slowly upward and more quickly downward.
+% spectrumFrames.powerLinear 的行是 FFT frequency bin，列是 STFT Frame。
+% noiseFrames 使用相同布局，并为每列给出模型 maturity。
 
-frameCount = size(frames.powerLinear, 2);
-frequencyBinCount = size(frames.powerLinear, 1);
+frameCount = size(spectrumFrames.powerLinear, 2);
+frequencyBinCount = size(spectrumFrames.powerLinear, 1);
 
-output.noiseDb = nan(frequencyBinCount, frameCount, 'single');
-output.excessDb = nan(frequencyBinCount, frameCount, 'single');
-output.confidence = zeros(1, frameCount, 'single');
+noiseFrames.noiseFloorDb = nan(frequencyBinCount, frameCount, 'single');
+noiseFrames.powerAboveNoiseDb = nan(frequencyBinCount, frameCount, 'single');
+noiseFrames.maturity = zeros(1, frameCount, 'single');
 
 for frameIndex = 1:frameCount
-    measuredPower = frames.powerLinear(:, frameIndex);
-    measuredPower(~state.learningMask) = NaN;
+    measuredPowerLinear = spectrumFrames.powerLinear(:, frameIndex);
+    measuredPowerLinear(~state.noiseLearningMask) = NaN;
 
-    localNoisePower = movmedian( ...
-        measuredPower, state.windowBins, ...
+    % 窄带载波会拉高局部均值。频域移动中值更接近周围背景，能避免把占用频率快速学习成噪声。
+    localNoisePowerLinear = movmedian(measuredPowerLinear, state.medianWindowBinCount, ...
         'omitnan', 'Endpoints', 'shrink');
-    instantNoiseDb = single(10 * log10( ...
-        max(localNoisePower, realmin('single'))));
-    instantNoiseDb(~state.learningMask) = NaN;
+    instantNoiseFloorDb = single(10 * log10(max(localNoisePowerLinear, realmin('single'))));
+    instantNoiseFloorDb(~state.noiseLearningMask) = NaN;
 
-    if state.frameCount == 0
-        state.noiseDb = instantNoiseDb;
+    if state.processedFrameCount == 0
+        state.noiseFloorDb = instantNoiseFloorDb;
     else
-        differenceDb = instantNoiseDb - state.noiseDb;
-        updateRate = state.fallAlpha ...
-            * ones(size(differenceDb), 'single');
-        updateRate(differenceDb > 0) = state.riseAlpha;
-        state.noiseDb = state.noiseDb + updateRate .* differenceDb;
+        noiseChangeDb = instantNoiseFloorDb - state.noiseFloorDb;
+
+        % 上升使用较小权重以抵抗突发信号，下降使用较大权重以便噪声环境变安静后尽快恢复检测灵敏度。
+        updateWeight = state.fallUpdateWeight * ones(size(noiseChangeDb), 'single');
+        updateWeight(noiseChangeDb > 0) = state.riseUpdateWeight;
+        state.noiseFloorDb = state.noiseFloorDb + updateWeight .* noiseChangeDb;
     end
 
-    measuredDb = single(10 * log10(max( ...
-        frames.powerLinear(:, frameIndex), realmin('single'))));
+    measuredPowerDb = single(10 * log10(max(spectrumFrames.powerLinear(:, frameIndex), realmin('single'))));
 
-    state.frameCount = state.frameCount + uint64(1);
-    state.confidence = min( ...
-        single(1), state.confidence + state.confidenceStep);
+    state.processedFrameCount = state.processedFrameCount + uint64(1);
+    state.maturity = min(single(1), state.maturity + state.maturityStep);
 
-    output.noiseDb(:, frameIndex) = state.noiseDb;
-    output.excessDb(:, frameIndex) = measuredDb - state.noiseDb;
-    output.confidence(frameIndex) = state.confidence;
+    noiseFrames.noiseFloorDb(:, frameIndex) = state.noiseFloorDb;
+    noiseFrames.powerAboveNoiseDb(:, frameIndex) = measuredPowerDb - state.noiseFloorDb;
+    noiseFrames.maturity(frameIndex) = state.maturity;
 end
 end

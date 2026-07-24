@@ -1,84 +1,76 @@
 function result = runNoiseModelSmoke()
-%RUNNOISEMODELSMOKE Check peak rejection, guards, and incremental behavior.
+%RUNNOISEMODELSMOKE 验证窄峰保护、频率保护区和增量一致性。
 
+% 构造 1 MS/s、256 点 FFT 的简单频率轴，便于精确控制测试信号。
 capture.sampleRateHz = 1e6;
 capture.analogBandwidthHz = 800e3;
 
-stft.nfft = 256;
-stft.hopSamples = 1000;
-binSpacingHz = capture.sampleRateHz / stft.nfft;
-stft.frequencyOffsetHz = ((-stft.nfft / 2):(stft.nfft / 2 - 1)).' ...
-    * binSpacingHz;
+stftState.nfft = 256;
+stftState.hopSamples = 1000;
+binSpacingHz = capture.sampleRateHz / stftState.nfft;
+stftState.frequencyOffsetHz = ((-stftState.nfft / 2):(stftState.nfft / 2 - 1)).' * binSpacingHz;
 
 cfg = wbsr.defaultConfig();
-noiseCfg = cfg.noise;
-noiseCfg.frequencyWindowHz = 100e3;
-noiseCfg.dcGuardHz = 10e3;
-noiseCfg.edgeGuardHz = 20e3;
+noiseConfig = cfg.noise;
+noiseConfig.medianWindowHz = 100e3;
+noiseConfig.dcGuardHalfWidthHz = 10e3;
+noiseConfig.edgeGuardWidthHz = 20e3;
 
-frameCount = 150;
-frames.powerLinear = 1e-9 ...
-    * ones(stft.nfft, frameCount, 'single');
+% 行是 frequency bin，列是 Frame；背景为 -90 dB。
+syntheticFrameCount = 150;
+syntheticFrames.powerLinear = 1e-9 * ones(stftState.nfft, syntheticFrameCount, 'single');
 
-[~, signalBin] = min(abs(stft.frequencyOffsetHz - 200e3));
-signalBins = signalBin + (-1:1);
-frames.powerLinear(signalBins, :) = 1e-5;
+% 在 +200 kHz 注入 3 个 bin 宽、比背景高 40 dB 的持续窄带峰。
+[~, signalCenterBinIndex] = min(abs(stftState.frequencyOffsetHz - 200e3));
+signalBinIndices = signalCenterBinIndex + (-1:1);
+syntheticFrames.powerLinear(signalBinIndices, :) = 1e-5;
 
-wholeState = wbsr.noise.noiseModelInit(capture, stft, noiseCfg);
-[wholeState, wholeOutput] = ...
-    wbsr.noise.noiseModelFeed(wholeState, frames);
+singleCallState = wbsr.noise.noiseModelInit(capture, stftState, noiseConfig);
+[singleCallState, singleCallOutput] = wbsr.noise.noiseModelFeed(singleCallState, syntheticFrames);
 
-splitState = wbsr.noise.noiseModelInit(capture, stft, noiseCfg);
-firstFrames.powerLinear = frames.powerLinear(:, 1:37);
-secondFrames.powerLinear = frames.powerLinear(:, 38:end);
-[splitState, firstOutput] = ...
-    wbsr.noise.noiseModelFeed(splitState, firstFrames);
-[splitState, secondOutput] = ...
-    wbsr.noise.noiseModelFeed(splitState, secondFrames);
+% 将同一组 Frame 拆成两次 feed，结果应与单次 feed 逐元素相同。
+splitCallState = wbsr.noise.noiseModelInit(capture, stftState, noiseConfig);
+firstFrameGroup.powerLinear = syntheticFrames.powerLinear(:, 1:37);
+secondFrameGroup.powerLinear = syntheticFrames.powerLinear(:, 38:end);
+[splitCallState, firstGroupOutput] = wbsr.noise.noiseModelFeed(splitCallState, firstFrameGroup);
+[splitCallState, secondGroupOutput] = wbsr.noise.noiseModelFeed(splitCallState, secondFrameGroup);
 
-splitNoiseDb = [firstOutput.noiseDb, secondOutput.noiseDb];
-splitExcessDb = [firstOutput.excessDb, secondOutput.excessDb];
-splitConfidence = [firstOutput.confidence, secondOutput.confidence];
+splitNoiseFloorDb = [firstGroupOutput.noiseFloorDb, secondGroupOutput.noiseFloorDb];
+splitPowerAboveNoiseDb = [firstGroupOutput.powerAboveNoiseDb, secondGroupOutput.powerAboveNoiseDb];
+splitMaturity = [firstGroupOutput.maturity, secondGroupOutput.maturity];
 
-assert(isequaln(wholeOutput.noiseDb, splitNoiseDb));
-assert(isequaln(wholeOutput.excessDb, splitExcessDb));
-assert(isequal(wholeOutput.confidence, splitConfidence));
-assert(isequaln(wholeState.noiseDb, splitState.noiseDb));
+assert(isequaln(singleCallOutput.noiseFloorDb, splitNoiseFloorDb));
+assert(isequaln(singleCallOutput.powerAboveNoiseDb, splitPowerAboveNoiseDb));
+assert(isequal(singleCallOutput.maturity, splitMaturity));
+assert(isequaln(singleCallState.noiseFloorDb, splitCallState.noiseFloorDb));
 
-assert(all(isnan(wholeOutput.noiseDb( ...
-    ~wholeState.learningMask, :)), 'all'));
-assert(all(isfinite(wholeOutput.noiseDb( ...
-    wholeState.learningMask, :)), 'all'));
-assert(abs(double(wholeOutput.noiseDb(signalBin, end)) + 90) < 0.01);
-assert(double(wholeOutput.excessDb(signalBin, end)) > 39);
-assert(wholeOutput.confidence(end) == 1);
+assert(all(isnan(singleCallOutput.noiseFloorDb(~singleCallState.noiseLearningMask, :)), 'all'));
+assert(all(isfinite(singleCallOutput.noiseFloorDb(singleCallState.noiseLearningMask, :)), 'all'));
+assert(abs(double(singleCallOutput.noiseFloorDb(signalCenterBinIndex, end)) + 90) < 0.01);
+assert(double(singleCallOutput.powerAboveNoiseDb(signalCenterBinIndex, end)) > 39);
+assert(singleCallOutput.maturity(end) == 1);
 
-baselineFrames.powerLinear = 1e-9 ...
-    * ones(stft.nfft, 1, 'single');
-baselineState = wbsr.noise.noiseModelInit(capture, stft, noiseCfg);
-[baselineState, ~] = ...
-    wbsr.noise.noiseModelFeed(baselineState, baselineFrames);
+% 从同一初始噪声底分别制造上升和下降，确认下降跟踪明显更快。
+baselineFrames.powerLinear = 1e-9 * ones(stftState.nfft, 1, 'single');
+baselineState = wbsr.noise.noiseModelInit(capture, stftState, noiseConfig);
+[baselineState, ~] = wbsr.noise.noiseModelFeed(baselineState, baselineFrames);
 
-highFrames.powerLinear = 1e-8 ...
-    * ones(stft.nfft, 100, 'single');
-lowFrames.powerLinear = 1e-10 ...
-    * ones(stft.nfft, 100, 'single');
+highFrames.powerLinear = 1e-8 * ones(stftState.nfft, 100, 'single');
+lowFrames.powerLinear = 1e-10 * ones(stftState.nfft, 100, 'single');
 
 riseState = baselineState;
 fallState = baselineState;
 [riseState, ~] = wbsr.noise.noiseModelFeed(riseState, highFrames);
 [fallState, ~] = wbsr.noise.noiseModelFeed(fallState, lowFrames);
 
-riseDb = double(riseState.noiseDb(signalBin) ...
-    - baselineState.noiseDb(signalBin));
-fallDb = double(baselineState.noiseDb(signalBin) ...
-    - fallState.noiseDb(signalBin));
+riseDb = double(riseState.noiseFloorDb(signalCenterBinIndex) - baselineState.noiseFloorDb(signalCenterBinIndex));
+fallDb = double(baselineState.noiseFloorDb(signalCenterBinIndex) - fallState.noiseFloorDb(signalCenterBinIndex));
 assert(fallDb > riseDb);
 
 result = struct( ...
     'passed', true, ...
-    'windowBins', wholeState.windowBins, ...
-    'peakExcessDb', wholeOutput.excessDb(signalBin, end), ...
+    'medianWindowBinCount', singleCallState.medianWindowBinCount, ...
+    'peakPowerAboveNoiseDb', singleCallOutput.powerAboveNoiseDb(signalCenterBinIndex, end), ...
     'riseAfter100FramesDb', riseDb, ...
     'fallAfter100FramesDb', fallDb);
 end

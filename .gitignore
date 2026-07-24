@@ -3,7 +3,9 @@
 /.codex/
 
 # Scratch files and generated run artifacts
-/temp.md
+/temp*.md
+/AGENTS.md
+/docs/development/
 /artifacts/
 /logs/
 *.log

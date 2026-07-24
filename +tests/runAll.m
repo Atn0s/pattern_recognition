@@ -1,8 +1,8 @@
 function results = runAll()
-%RUNALL Run the tests available in the current implementation slice.
+%RUNALL 运行当前已经实现部分的全部回归测试。
 
 results = struct();
 results.noiseModelSmoke = tests.runNoiseModelSmoke();
 results.previewSmoke = tests.runPreviewSmoke();
-fprintf('WBSR tests passed: NoiseModel and preview smoke\n');
+fprintf('WBSR tests passed: NoiseModel and Chunk invariance\n');
 end

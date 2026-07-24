@@ -1,104 +1,106 @@
-function capture = captureInfo(path, ioCfg)
-%CAPTUREINFO Read metadata from the BVSP header.
+function capture = captureInfo(sourcePath, ioConfig)
+%CAPTUREINFO 读取 BVSP 文件头并形成一次录制的描述信息。
+%
+% sourcePath 指向完整的 BVSP 文件。capture 只保存元数据和文件范围，不把 IQ 数据载入内存。
 
-path = char(path);
-fileInfo = dir(path);
-if isempty(fileInfo)
-    error('wbsr:io:captureInfo:NotFound', ...
-        'File not found: %s', path);
+sourcePath = char(sourcePath);
+sourceFile = dir(sourcePath);
+if isempty(sourceFile)
+    error('wbsr:io:captureInfo:NotFound', 'File not found: %s', sourcePath);
 end
 
-[~, fileName, extension] = fileparts(path);
+[~, fileName, extension] = fileparts(sourcePath);
 if ~strcmpi(extension, '.bvsp')
-    error('wbsr:io:captureInfo:UnsupportedFormat', ...
-        'Only BVSP files are supported for now.');
+    error('wbsr:io:captureInfo:UnsupportedFormat', 'Only BVSP files are supported for now.');
 end
 
-header = readBvspHeader(path, fileInfo.bytes);
+bvspHeader = readBvspHeader(sourcePath, sourceFile.bytes);
 
-% A configured RF value overrides the value stored in the file header.
-if ~isempty(ioCfg.sampleRateHz)
-    header.sampleRateHz = ioCfg.sampleRateHz;
+% SDR 参数可能由运行环境提供。配置中的非空值优先于文件头。
+if ~isempty(ioConfig.sampleRateHz)
+    bvspHeader.sampleRateHz = ioConfig.sampleRateHz;
 end
-if ~isempty(ioCfg.centerFrequencyHz)
-    header.centerFrequencyHz = ioCfg.centerFrequencyHz;
+if ~isempty(ioConfig.centerFrequencyHz)
+    bvspHeader.centerFrequencyHz = ioConfig.centerFrequencyHz;
 end
-if ~isempty(ioCfg.analogBandwidthHz)
-    header.analogBandwidthHz = ioCfg.analogBandwidthHz;
-end
-
-capture = struct( ...
-    'captureId', sprintf('%s-%u', fileName, header.sampleCount), ...
-    'sourcePath', path, ...
-    'sourceFormat', 'bvsp-usrp-ci16', ...
-    'sampleFormat', 'ci16-le', ...
-    'byteOrder', 'ieee-le', ...
-    'headerBytes', 112, ...
-    'iqScale', ioCfg.iqScale, ...
-    'sampleRateHz', double(header.sampleRateHz), ...
-    'centerFrequencyHz', double(header.centerFrequencyHz), ...
-    'analogBandwidthHz', double(header.analogBandwidthHz), ...
-    'sampleCount', header.sampleCount, ...
-    'durationSec', double(header.sampleCount) / header.sampleRateHz, ...
-    'device', header.device, ...
-    'gainDb', double(header.gainDb), ...
-    'fileBytes', uint64(fileInfo.bytes), ...
-    'declaredFileBytes', header.declaredFileBytes, ...
-    'fileIndex', header.fileIndex);
+if ~isempty(ioConfig.analogBandwidthHz)
+    bvspHeader.analogBandwidthHz = ioConfig.analogBandwidthHz;
 end
 
-function header = readBvspHeader(path, fileBytes)
+% 文件定位和格式字段供 FileSource 使用。
+capture.captureId = sprintf('%s-%u', fileName, bvspHeader.sampleCount);
+capture.sourcePath = sourcePath;
+capture.sourceFormat = 'bvsp-usrp-ci16';
+capture.sampleFormat = 'ci16-le';
+capture.byteOrder = 'ieee-le';
+capture.headerBytes = 112;
+capture.iqScale = ioConfig.iqScale;
+
+% 这些值定义 IQ 的时间轴和绝对 RF 频率轴。
+capture.sampleRateHz = double(bvspHeader.sampleRateHz);
+capture.centerFrequencyHz = double(bvspHeader.centerFrequencyHz);
+capture.analogBandwidthHz = double(bvspHeader.analogBandwidthHz);
+capture.sampleCount = bvspHeader.sampleCount;
+capture.durationSec = double(bvspHeader.sampleCount) / bvspHeader.sampleRateHz;
+
+% 以下字段只用于追溯录制来源，不参与当前频谱算法。
+capture.device = bvspHeader.device;
+capture.gainDb = double(bvspHeader.gainDb);
+capture.fileBytes = uint64(sourceFile.bytes);
+capture.declaredFileBytes = bvspHeader.declaredFileBytes;
+capture.fileIndex = bvspHeader.fileIndex;
+end
+
+function header = readBvspHeader(sourcePath, fileBytes)
+% BVSP 文件头固定为 112 字节；后续 payload 每 4 字节表示一个 CI16 IQ。
 headerBytes = 112;
 if fileBytes < headerBytes
-    error('wbsr:io:captureInfo:BvspTooShort', ...
-        'BVSP file is shorter than its 112-byte header.');
+    error('wbsr:io:captureInfo:BvspTooShort', 'BVSP file is shorter than its 112-byte header.');
 end
 
-fid = fopen(path, 'rb', 'ieee-le');
-if fid < 0
-    error('wbsr:io:captureInfo:OpenFailed', ...
-        'Cannot open file: %s', path);
+fileId = fopen(sourcePath, 'rb', 'ieee-le');
+if fileId < 0
+    error('wbsr:io:captureInfo:OpenFailed', 'Cannot open file: %s', sourcePath);
 end
 
-declaredFileBytes = uint64(readAt(fid, 8, 'uint64=>double'));
-fileIndex = uint32(readAt(fid, 28, 'uint32=>double'));
+declaredFileBytes = uint64(readScalarAtByteOffset(fileId, 8, 'uint64=>double'));
+fileIndex = uint32(readScalarAtByteOffset(fileId, 28, 'uint32=>double'));
 
-fseek(fid, 32, 'bof');
-deviceBytes = fread(fid, 16, '*uint8').';
+fseek(fileId, 32, 'bof');
+deviceBytes = fread(fileId, 16, '*uint8').';
 zeroPosition = find(deviceBytes == 0, 1);
 if ~isempty(zeroPosition)
     deviceBytes = deviceBytes(1:zeroPosition - 1);
 end
 
-sampleRateHz = readAt(fid, 48, 'uint32=>double');
-analogBandwidthHz = readAt(fid, 52, 'uint32=>double');
-centerFrequencyHz = 1000 * readAt(fid, 56, 'uint32=>double');
-gainDb = readAt(fid, 60, 'int32=>double');
-fclose(fid);
+sampleRateHz = readScalarAtByteOffset(fileId, 48, 'uint32=>double');
+analogBandwidthHz = readScalarAtByteOffset(fileId, 52, 'uint32=>double');
+centerFrequencyHz = 1000 * readScalarAtByteOffset(fileId, 56, 'uint32=>double');
+gainDb = readScalarAtByteOffset(fileId, 60, 'int32=>double');
+fclose(fileId);
 
+% 文件头与真实长度不一致时，继续读取会让样点范围和时间轴失真。
 if declaredFileBytes ~= 0 && declaredFileBytes ~= uint64(fileBytes)
-    error('wbsr:io:captureInfo:BvspSizeMismatch', ...
-        'The file size does not match the BVSP header.');
+    error('wbsr:io:captureInfo:BvspSizeMismatch', 'The file size does not match the BVSP header.');
 end
 
 payloadBytes = fileBytes - headerBytes;
 if mod(payloadBytes, 4) ~= 0
-    error('wbsr:io:captureInfo:PayloadAlignment', ...
-        'BVSP payload does not contain complete CI16 I/Q pairs.');
+    error('wbsr:io:captureInfo:PayloadAlignment', 'BVSP payload does not contain complete CI16 I/Q pairs.');
 end
 
-header = struct( ...
-    'declaredFileBytes', declaredFileBytes, ...
-    'fileIndex', fileIndex, ...
-    'device', char(deviceBytes), ...
-    'sampleRateHz', sampleRateHz, ...
-    'analogBandwidthHz', analogBandwidthHz, ...
-    'centerFrequencyHz', centerFrequencyHz, ...
-    'gainDb', gainDb, ...
-    'sampleCount', uint64(payloadBytes / 4));
+header.declaredFileBytes = declaredFileBytes;
+header.fileIndex = fileIndex;
+header.device = char(deviceBytes);
+header.sampleRateHz = sampleRateHz;
+header.analogBandwidthHz = analogBandwidthHz;
+header.centerFrequencyHz = centerFrequencyHz;
+header.gainDb = gainDb;
+header.sampleCount = uint64(payloadBytes / 4);
 end
 
-function value = readAt(fid, byteOffset, precision)
-fseek(fid, byteOffset, 'bof');
-value = fread(fid, 1, precision);
+function scalarValue = readScalarAtByteOffset(fileId, byteOffset, valueType)
+% byteOffset 从文件第一个字节开始按 0 计数，与 BVSP 格式定义一致。
+fseek(fileId, byteOffset, 'bof');
+scalarValue = fread(fileId, 1, valueType);
 end

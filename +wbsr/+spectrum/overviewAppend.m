@@ -1,136 +1,132 @@
-function state = overviewAppend(state, frames, noiseFrames)
-%OVERVIEWAPPEND Add spectrum and noise frames to the display summary.
+function state = overviewAppend(state, spectrumFrames, noiseFrames)
+%OVERVIEWAPPEND 将新频谱 Frame 合并到有界显示摘要中。
+%
+% spectrumFrames 和 noiseFrames 的列一一对应。这里进行的频率和时间
+% 合并只影响绘图，不反馈给 NoiseModel 或后续检测算法。
 
-frameCount = size(frames.powerLinear, 2);
+frameCount = size(spectrumFrames.powerLinear, 2);
 if frameCount == 0
     return;
 end
 
-groupedPower = groupPower(state, frames.powerLinear);
-groupedNoise = groupNoise(state, noiseFrames.noiseDb);
-groupedExcess = groupExcess(state, noiseFrames.excessDb);
+displayPowerLinear = aggregatePowerForDisplay(state, spectrumFrames.powerLinear);
+displayNoiseFloorDb = averageNoiseForDisplay(state, noiseFrames.noiseFloorDb);
+displayPowerAboveNoiseDb = aggregatePowerAboveNoiseForDisplay(state, noiseFrames.powerAboveNoiseDb);
 
 for frameIndex = 1:frameCount
-    if state.currentCount == 0
-        state.currentSourceStart = frames.sourceSampleStart(frameIndex);
+    if state.pendingFrameCount == 0
+        state.pendingSourceSampleStart = spectrumFrames.sourceSampleStart(frameIndex);
     end
 
-    state.currentPower = max( ...
-        state.currentPower, groupedPower(:, frameIndex));
-    state.currentExcess = max( ...
-        state.currentExcess, groupedExcess(:, frameIndex));
+    % 功率和超噪声值取最大值，避免短时窄带信号在显示降采样时消失。
+    state.pendingPowerMaximumLinear = max(state.pendingPowerMaximumLinear, displayPowerLinear(:, frameIndex));
+    state.pendingPowerAboveNoiseMaximumDb = max(state.pendingPowerAboveNoiseMaximumDb, ...
+        displayPowerAboveNoiseDb(:, frameIndex));
 
-    hasNoise = isfinite(groupedNoise(:, frameIndex));
-    state.currentNoiseSum(hasNoise) = state.currentNoiseSum(hasNoise) ...
-        + groupedNoise(hasNoise, frameIndex);
-    state.currentNoiseCount(hasNoise) = ...
-        state.currentNoiseCount(hasNoise) + 1;
+    % 噪声底是缓慢变化的背景量，显示时取平均比取峰值更有代表性。
+    hasNoiseEstimate = isfinite(displayNoiseFloorDb(:, frameIndex));
+    state.pendingNoiseFloorSumDb(hasNoiseEstimate) = state.pendingNoiseFloorSumDb(hasNoiseEstimate) ...
+        + displayNoiseFloorDb(hasNoiseEstimate, frameIndex);
+    state.pendingNoiseValueCount(hasNoiseEstimate) = state.pendingNoiseValueCount(hasNoiseEstimate) + 1;
 
-    state.currentConfidenceSum = state.currentConfidenceSum ...
-        + noiseFrames.confidence(frameIndex);
-    state.currentTimeSum = state.currentTimeSum ...
-        + frames.timeCenterSec(frameIndex);
-    state.currentSourceEnd = frames.sourceSampleEnd(frameIndex);
-    state.currentCount = state.currentCount + 1;
-    state.inputFrames = state.inputFrames + uint64(1);
+    state.pendingMaturitySum = state.pendingMaturitySum + noiseFrames.maturity(frameIndex);
+    state.pendingCenterTimeSumSec = state.pendingCenterTimeSumSec + spectrumFrames.timeCenterSec(frameIndex);
+    state.pendingSourceSampleEnd = spectrumFrames.sourceSampleEnd(frameIndex);
+    state.pendingFrameCount = state.pendingFrameCount + 1;
+    state.inputFrameCount = state.inputFrameCount + uint64(1);
 
-    if state.currentCount == state.timeGroupSize
-        state = storeCurrentTimeBin(state);
+    if state.pendingFrameCount == state.framesPerDisplayColumn
+        state = storePendingTimeBin(state);
     end
 end
 end
 
-function groupedPower = groupPower(state, powerLinear)
-validPower = powerLinear(state.validBins, :);
-validBinCount = size(validPower, 1);
-frameCount = size(validPower, 2);
-groupCount = numel(state.frequencyHz);
+function displayPowerLinear = aggregatePowerForDisplay(state, powerLinear)
+validPowerLinear = powerLinear(state.validFrequencyBinIndices, :);
+validFrequencyBinCount = size(validPowerLinear, 1);
+frameCount = size(validPowerLinear, 2);
+displayRowCount = numel(state.displayFrequencyHz);
 
-paddedCount = state.frequencyGroupSize * groupCount;
-paddedPower = zeros(paddedCount, frameCount, 'single');
-paddedPower(1:validBinCount, :) = validPower;
+% 补零后可以一次 reshape 并沿每个显示行包含的 FFT bin 取最大值。
+paddedFrequencyBinCount = state.frequencyBinsPerDisplayRow * displayRowCount;
+paddedPowerLinear = zeros(paddedFrequencyBinCount, frameCount, 'single');
+paddedPowerLinear(1:validFrequencyBinCount, :) = validPowerLinear;
 
-threeDimensional = reshape( ...
-    paddedPower, state.frequencyGroupSize, groupCount, frameCount);
-groupedPower = reshape( ...
-    max(threeDimensional, [], 1), groupCount, frameCount);
+powerByDisplayRow = reshape(paddedPowerLinear, state.frequencyBinsPerDisplayRow, displayRowCount, frameCount);
+displayPowerLinear = reshape(max(powerByDisplayRow, [], 1), displayRowCount, frameCount);
 end
 
-function groupedNoise = groupNoise(state, noiseDb)
-validNoise = noiseDb(state.validBins, :);
-hasValue = isfinite(validNoise);
-validNoise(~hasValue) = 0;
+function displayNoiseFloorDb = averageNoiseForDisplay(state, noiseFloorDb)
+validNoiseFloorDb = noiseFloorDb(state.validFrequencyBinIndices, :);
+hasFiniteNoise = isfinite(validNoiseFloorDb);
+validNoiseFloorDb(~hasFiniteNoise) = 0;
 
-validBinCount = size(validNoise, 1);
-frameCount = size(validNoise, 2);
-groupCount = numel(state.frequencyHz);
-paddedCount = state.frequencyGroupSize * groupCount;
+validFrequencyBinCount = size(validNoiseFloorDb, 1);
+frameCount = size(validNoiseFloorDb, 2);
+displayRowCount = numel(state.displayFrequencyHz);
+paddedFrequencyBinCount = state.frequencyBinsPerDisplayRow * displayRowCount;
 
-paddedNoise = zeros(paddedCount, frameCount, 'single');
-paddedValueCount = zeros(paddedCount, frameCount, 'single');
-paddedNoise(1:validBinCount, :) = validNoise;
-paddedValueCount(1:validBinCount, :) = single(hasValue);
+paddedNoiseFloorDb = zeros(paddedFrequencyBinCount, frameCount, 'single');
+paddedNoiseValueCount = zeros(paddedFrequencyBinCount, frameCount, 'single');
+paddedNoiseFloorDb(1:validFrequencyBinCount, :) = validNoiseFloorDb;
+paddedNoiseValueCount(1:validFrequencyBinCount, :) = single(hasFiniteNoise);
 
-noiseByGroup = reshape( ...
-    paddedNoise, state.frequencyGroupSize, groupCount, frameCount);
-countByGroup = reshape( ...
-    paddedValueCount, state.frequencyGroupSize, groupCount, frameCount);
+noiseFloorByDisplayRow = reshape(paddedNoiseFloorDb, state.frequencyBinsPerDisplayRow, displayRowCount, frameCount);
+noiseValueCountByDisplayRow = reshape(paddedNoiseValueCount, state.frequencyBinsPerDisplayRow, displayRowCount, frameCount);
 
-noiseSum = reshape(sum(noiseByGroup, 1), groupCount, frameCount);
-valueCount = reshape(sum(countByGroup, 1), groupCount, frameCount);
+noiseFloorSumDb = reshape(sum(noiseFloorByDisplayRow, 1), displayRowCount, frameCount);
+noiseValueCount = reshape(sum(noiseValueCountByDisplayRow, 1), displayRowCount, frameCount);
 
-groupedNoise = nan(groupCount, frameCount, 'single');
-hasValue = valueCount > 0;
-groupedNoise(hasValue) = noiseSum(hasValue) ./ valueCount(hasValue);
+displayNoiseFloorDb = nan(displayRowCount, frameCount, 'single');
+hasNoiseEstimate = noiseValueCount > 0;
+displayNoiseFloorDb(hasNoiseEstimate) = noiseFloorSumDb(hasNoiseEstimate) ./ noiseValueCount(hasNoiseEstimate);
 end
 
-function groupedExcess = groupExcess(state, excessDb)
-validExcess = excessDb(state.validBins, :);
-validExcess(~isfinite(validExcess)) = -inf;
+function displayPowerAboveNoiseDb = aggregatePowerAboveNoiseForDisplay(state, powerAboveNoiseDb)
+validPowerAboveNoiseDb = powerAboveNoiseDb(state.validFrequencyBinIndices, :);
+validPowerAboveNoiseDb(~isfinite(validPowerAboveNoiseDb)) = -inf;
 
-validBinCount = size(validExcess, 1);
-frameCount = size(validExcess, 2);
-groupCount = numel(state.frequencyHz);
-paddedCount = state.frequencyGroupSize * groupCount;
+validFrequencyBinCount = size(validPowerAboveNoiseDb, 1);
+frameCount = size(validPowerAboveNoiseDb, 2);
+displayRowCount = numel(state.displayFrequencyHz);
+paddedFrequencyBinCount = state.frequencyBinsPerDisplayRow * displayRowCount;
 
-paddedExcess = -inf(paddedCount, frameCount, 'single');
-paddedExcess(1:validBinCount, :) = validExcess;
+% -Inf padding 不会改变每个显示行的最大超噪声值。
+paddedPowerAboveNoiseDb = -inf(paddedFrequencyBinCount, frameCount, 'single');
+paddedPowerAboveNoiseDb(1:validFrequencyBinCount, :) = validPowerAboveNoiseDb;
 
-excessByGroup = reshape( ...
-    paddedExcess, state.frequencyGroupSize, groupCount, frameCount);
-groupedExcess = reshape( ...
-    max(excessByGroup, [], 1), groupCount, frameCount);
+powerAboveNoiseByDisplayRow = reshape(paddedPowerAboveNoiseDb, state.frequencyBinsPerDisplayRow, displayRowCount, frameCount);
+displayPowerAboveNoiseDb = reshape(max(powerAboveNoiseByDisplayRow, [], 1), displayRowCount, frameCount);
 end
 
-function state = storeCurrentTimeBin(state)
-column = state.writtenBins + 1;
+function state = storePendingTimeBin(state)
+% 将已凑满的一组 Frame 写入一个显示 time bin，并清空累计量。
+timeBinIndex = state.writtenTimeBinCount + 1;
 
-state.powerDb(:, column) = single( ...
-    10 * log10(max(state.currentPower, realmin('single'))));
+state.powerDb(:, timeBinIndex) = single(10 * log10(max(state.pendingPowerMaximumLinear, realmin('single'))));
 
-hasNoise = state.currentNoiseCount > 0;
-state.noiseDb(hasNoise, column) = ...
-    state.currentNoiseSum(hasNoise) ./ state.currentNoiseCount(hasNoise);
+hasNoiseEstimate = state.pendingNoiseValueCount > 0;
+state.noiseFloorDb(hasNoiseEstimate, timeBinIndex) = state.pendingNoiseFloorSumDb(hasNoiseEstimate) ...
+    ./ state.pendingNoiseValueCount(hasNoiseEstimate);
 
-excessDb = state.currentExcess;
-excessDb(~isfinite(excessDb)) = NaN;
-state.excessDb(:, column) = excessDb;
-state.noiseConfidence(column) = ...
-    state.currentConfidenceSum / state.currentCount;
+powerAboveNoiseDb = state.pendingPowerAboveNoiseMaximumDb;
+powerAboveNoiseDb(~isfinite(powerAboveNoiseDb)) = NaN;
+state.powerAboveNoiseDb(:, timeBinIndex) = powerAboveNoiseDb;
+state.noiseModelMaturity(timeBinIndex) = state.pendingMaturitySum / state.pendingFrameCount;
 
-state.timeSec(column) = state.currentTimeSum / state.currentCount;
-state.sourceSampleStart(column) = state.currentSourceStart;
-state.sourceSampleEnd(column) = state.currentSourceEnd;
-state.writtenBins = column;
+state.timeSec(timeBinIndex) = state.pendingCenterTimeSumSec / state.pendingFrameCount;
+state.sourceSampleStart(timeBinIndex) = state.pendingSourceSampleStart;
+state.sourceSampleEnd(timeBinIndex) = state.pendingSourceSampleEnd;
+state.writtenTimeBinCount = timeBinIndex;
 
-frequencyBinCount = numel(state.frequencyHz);
-state.currentPower = zeros(frequencyBinCount, 1, 'single');
-state.currentNoiseSum = zeros(frequencyBinCount, 1, 'single');
-state.currentNoiseCount = zeros(frequencyBinCount, 1, 'single');
-state.currentExcess = -inf(frequencyBinCount, 1, 'single');
-state.currentConfidenceSum = single(0);
-state.currentCount = 0;
-state.currentTimeSum = 0;
-state.currentSourceStart = uint64(0);
-state.currentSourceEnd = uint64(0);
+displayRowCount = numel(state.displayFrequencyHz);
+state.pendingPowerMaximumLinear = zeros(displayRowCount, 1, 'single');
+state.pendingNoiseFloorSumDb = zeros(displayRowCount, 1, 'single');
+state.pendingNoiseValueCount = zeros(displayRowCount, 1, 'single');
+state.pendingPowerAboveNoiseMaximumDb = -inf(displayRowCount, 1, 'single');
+state.pendingMaturitySum = single(0);
+state.pendingFrameCount = 0;
+state.pendingCenterTimeSumSec = 0;
+state.pendingSourceSampleStart = uint64(0);
+state.pendingSourceSampleEnd = uint64(0);
 end

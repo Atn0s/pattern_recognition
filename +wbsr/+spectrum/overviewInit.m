@@ -1,67 +1,73 @@
-function state = overviewInit(capture, stft, cfg, sampleCount)
-%OVERVIEWINIT Allocate a bounded matrix for the complete time-frequency view.
+function state = overviewInit(capture, stftState, spectrumConfig, sourceSampleCount)
+%OVERVIEWINIT 为完整录制分配有界的时频显示矩阵。
+%
+% Overview 只用于显示。它会合并 frequency bin 和 STFT Frame，以便
+% 输入文件变长时内存仍由 maxDisplay... 参数限制。
 
 if nargin < 4
-    sampleCount = capture.sampleCount;
+    sourceSampleCount = capture.sampleCount;
 end
 
-% Keep only the RF bandwidth that was valid during the capture.
-offsetHz = stft.frequencyOffsetHz;
-validMask = abs(offsetHz) <= capture.analogBandwidthHz / 2;
-validBins = find(validMask);
+% 采样带宽可能大于 SDR 的有效模拟带宽，显示时排除无效的两侧频率。
+frequencyOffsetHz = stftState.frequencyOffsetHz;
+validFrequencyMask = abs(frequencyOffsetHz) <= capture.analogBandwidthHz / 2;
+validFrequencyBinIndices = find(validFrequencyMask);
 
-% Several FFT bins may share one display row.
-frequencyGroupSize = ceil(numel(validBins) / cfg.maxFrequencyBins);
-frequencyGroupCount = ceil(numel(validBins) / frequencyGroupSize);
-frequencyHz = zeros(frequencyGroupCount, 1);
+% 多个 FFT bin 可以合并成一个显示行；检测算法不使用这个降采样结果。
+frequencyBinsPerDisplayRow = ceil(numel(validFrequencyBinIndices) / spectrumConfig.maxDisplayFrequencyBins);
+displayFrequencyBinCount = ceil(numel(validFrequencyBinIndices) / frequencyBinsPerDisplayRow);
+displayFrequencyHz = zeros(displayFrequencyBinCount, 1);
 
-for groupIndex = 1:frequencyGroupCount
-    first = (groupIndex - 1) * frequencyGroupSize + 1;
-    last = min(groupIndex * frequencyGroupSize, numel(validBins));
-    groupBins = validBins(first:last);
-    frequencyHz(groupIndex) = capture.centerFrequencyHz ...
-        + mean(offsetHz(groupBins));
+for displayRowIndex = 1:displayFrequencyBinCount
+    firstListIndex = (displayRowIndex - 1) * frequencyBinsPerDisplayRow + 1;
+    lastListIndex = min(displayRowIndex * frequencyBinsPerDisplayRow, numel(validFrequencyBinIndices));
+    sourceFrequencyBinIndices = validFrequencyBinIndices(firstListIndex:lastListIndex);
+    displayFrequencyHz(displayRowIndex) = capture.centerFrequencyHz + mean(frequencyOffsetHz(sourceFrequencyBinIndices));
 end
 
-% Several STFT frames may also share one display column.
-expectedFrames = 0;
-if sampleCount >= uint64(stft.nfft)
-    expectedFrames = 1 + floor( ...
-        (double(sampleCount) - stft.nfft) / stft.hopSamples);
+% 预先计算最大显示列数，避免随文件长度不断扩展矩阵。
+expectedFrameCount = 0;
+if sourceSampleCount >= uint64(stftState.nfft)
+    expectedFrameCount = 1 + floor((double(sourceSampleCount) - stftState.nfft) / stftState.hopSamples);
 end
-timeGroupSize = max(1, ceil(expectedFrames / cfg.maxTimeBins));
-timeBinCount = max(1, ceil(expectedFrames / timeGroupSize));
+framesPerDisplayColumn = max(1, ceil(expectedFrameCount / spectrumConfig.maxDisplayTimeBins));
+displayTimeBinCapacity = max(1, ceil(expectedFrameCount / framesPerDisplayColumn));
 
-state.validBins = validBins;
-state.frequencyGroupSize = frequencyGroupSize;
-state.frequencyHz = frequencyHz;
-state.timeGroupSize = timeGroupSize;
+% 频率合并规则在每次 append 时复用。
+state.validFrequencyBinIndices = validFrequencyBinIndices;
+state.frequencyBinsPerDisplayRow = frequencyBinsPerDisplayRow;
+state.displayFrequencyHz = displayFrequencyHz;
+state.framesPerDisplayColumn = framesPerDisplayColumn;
 
-state.powerDb = nan(frequencyGroupCount, timeBinCount, 'single');
-state.noiseDb = nan(frequencyGroupCount, timeBinCount, 'single');
-state.excessDb = nan(frequencyGroupCount, timeBinCount, 'single');
-state.noiseConfidence = nan(1, timeBinCount, 'single');
-state.timeSec = nan(1, timeBinCount);
-state.sourceSampleStart = zeros(1, timeBinCount, 'uint64');
-state.sourceSampleEnd = zeros(1, timeBinCount, 'uint64');
+% 所有显示矩阵的行是 RF frequency bin，列是聚合后的 time bin。
+state.powerDb = nan(displayFrequencyBinCount, displayTimeBinCapacity, 'single');
+state.noiseFloorDb = nan(displayFrequencyBinCount, displayTimeBinCapacity, 'single');
+state.powerAboveNoiseDb = nan(displayFrequencyBinCount, displayTimeBinCapacity, 'single');
+state.noiseModelMaturity = nan(1, displayTimeBinCapacity, 'single');
+state.timeSec = nan(1, displayTimeBinCapacity);
+state.sourceSampleStart = zeros(1, displayTimeBinCapacity, 'uint64');
+state.sourceSampleEnd = zeros(1, displayTimeBinCapacity, 'uint64');
 
-state.currentPower = zeros(frequencyGroupCount, 1, 'single');
-state.currentNoiseSum = zeros(frequencyGroupCount, 1, 'single');
-state.currentNoiseCount = zeros(frequencyGroupCount, 1, 'single');
-state.currentExcess = -inf(frequencyGroupCount, 1, 'single');
-state.currentConfidenceSum = single(0);
-state.currentCount = 0;
-state.currentTimeSum = 0;
-state.currentSourceStart = uint64(0);
-state.currentSourceEnd = uint64(0);
+% pending... 字段只累计尚未凑满一个显示 time bin 的 Frame。
+state.pendingPowerMaximumLinear = zeros(displayFrequencyBinCount, 1, 'single');
+state.pendingNoiseFloorSumDb = zeros(displayFrequencyBinCount, 1, 'single');
+state.pendingNoiseValueCount = zeros(displayFrequencyBinCount, 1, 'single');
+state.pendingPowerAboveNoiseMaximumDb = -inf(displayFrequencyBinCount, 1, 'single');
+state.pendingMaturitySum = single(0);
+state.pendingFrameCount = 0;
+state.pendingCenterTimeSumSec = 0;
+state.pendingSourceSampleStart = uint64(0);
+state.pendingSourceSampleEnd = uint64(0);
 
-state.writtenBins = 0;
-state.inputFrames = uint64(0);
+state.writtenTimeBinCount = 0;
+state.inputFrameCount = uint64(0);
+
+% 这些元数据随最终 Overview 返回，用于绘图和结果追溯。
 state.captureId = capture.captureId;
 state.sourcePath = capture.sourcePath;
 state.sampleRateHz = capture.sampleRateHz;
 state.centerFrequencyHz = capture.centerFrequencyHz;
 state.analogBandwidthHz = capture.analogBandwidthHz;
-state.nfft = stft.nfft;
-state.hopSamples = stft.hopSamples;
+state.nfft = stftState.nfft;
+state.hopSamples = stftState.hopSamples;
 end
