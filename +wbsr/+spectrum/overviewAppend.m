@@ -1,8 +1,8 @@
-function state = overviewAppend(state, spectrumFrames, noiseFrames)
+function state = overviewAppend(state, spectrumFrames, noiseFrames, cfarFrames)
 %OVERVIEWAPPEND 将新频谱 Frame 合并到有界显示摘要中。
 %
-% spectrumFrames 和 noiseFrames 的列一一对应。这里进行的频率和时间
-% 合并只影响绘图，不反馈给 NoiseModel 或后续检测算法。
+% spectrumFrames、noiseFrames 和 cfarFrames 的列一一对应。这里进行的
+% 频率和时间合并只影响绘图，不反馈给 NoiseModel 或检测算法。
 
 frameCount = size(spectrumFrames.powerLinear, 2);
 if frameCount == 0
@@ -11,17 +11,20 @@ end
 
 displayPowerLinear = aggregatePowerForDisplay(state, spectrumFrames.powerLinear);
 displayNoiseFloorDb = averageNoiseForDisplay(state, noiseFrames.noiseFloorDb);
-displayPowerAboveNoiseDb = aggregatePowerAboveNoiseForDisplay(state, noiseFrames.powerAboveNoiseDb);
+displayPowerAboveNoiseDb = aggregatePowerDifferenceForDisplay(state, noiseFrames.powerAboveNoiseDb);
+displayPowerAboveCfarThresholdDb = aggregatePowerDifferenceForDisplay(state, cfarFrames.powerAboveThresholdDb);
 
 for frameIndex = 1:frameCount
     if state.pendingFrameCount == 0
         state.pendingSourceSampleStart = spectrumFrames.sourceSampleStart(frameIndex);
     end
 
-    % 功率和超噪声值取最大值，避免短时窄带信号在显示降采样时消失。
+    % 功率和两个门限余量都取最大值，避免短时窄带信号在显示降采样时消失。
     state.pendingPowerMaximumLinear = max(state.pendingPowerMaximumLinear, displayPowerLinear(:, frameIndex));
     state.pendingPowerAboveNoiseMaximumDb = max(state.pendingPowerAboveNoiseMaximumDb, ...
         displayPowerAboveNoiseDb(:, frameIndex));
+    state.pendingPowerAboveCfarThresholdMaximumDb = max(state.pendingPowerAboveCfarThresholdMaximumDb, ...
+        displayPowerAboveCfarThresholdDb(:, frameIndex));
 
     % 噪声底是缓慢变化的背景量，显示时取平均比取峰值更有代表性。
     hasNoiseEstimate = isfinite(displayNoiseFloorDb(:, frameIndex));
@@ -83,21 +86,22 @@ hasNoiseEstimate = noiseValueCount > 0;
 displayNoiseFloorDb(hasNoiseEstimate) = noiseFloorSumDb(hasNoiseEstimate) ./ noiseValueCount(hasNoiseEstimate);
 end
 
-function displayPowerAboveNoiseDb = aggregatePowerAboveNoiseForDisplay(state, powerAboveNoiseDb)
-validPowerAboveNoiseDb = powerAboveNoiseDb(state.validFrequencyBinIndices, :);
-validPowerAboveNoiseDb(~isfinite(validPowerAboveNoiseDb)) = -inf;
+function displayPowerDifferenceDb = aggregatePowerDifferenceForDisplay(state, powerDifferenceDb)
+validPowerDifferenceDb = powerDifferenceDb(state.validFrequencyBinIndices, :);
+validPowerDifferenceDb(~isfinite(validPowerDifferenceDb)) = -inf;
 
-validFrequencyBinCount = size(validPowerAboveNoiseDb, 1);
-frameCount = size(validPowerAboveNoiseDb, 2);
+validFrequencyBinCount = size(validPowerDifferenceDb, 1);
+frameCount = size(validPowerDifferenceDb, 2);
 displayRowCount = numel(state.displayFrequencyHz);
 paddedFrequencyBinCount = state.frequencyBinsPerDisplayRow * displayRowCount;
 
-% -Inf padding 不会改变每个显示行的最大超噪声值。
-paddedPowerAboveNoiseDb = -inf(paddedFrequencyBinCount, frameCount, 'single');
-paddedPowerAboveNoiseDb(1:validFrequencyBinCount, :) = validPowerAboveNoiseDb;
+% -Inf padding 不会改变每个显示行的最大功率差值。
+paddedPowerDifferenceDb = -inf(paddedFrequencyBinCount, frameCount, 'single');
+paddedPowerDifferenceDb(1:validFrequencyBinCount, :) = validPowerDifferenceDb;
 
-powerAboveNoiseByDisplayRow = reshape(paddedPowerAboveNoiseDb, state.frequencyBinsPerDisplayRow, displayRowCount, frameCount);
-displayPowerAboveNoiseDb = reshape(max(powerAboveNoiseByDisplayRow, [], 1), displayRowCount, frameCount);
+powerDifferenceByDisplayRow = reshape(paddedPowerDifferenceDb, ...
+    state.frequencyBinsPerDisplayRow, displayRowCount, frameCount);
+displayPowerDifferenceDb = reshape(max(powerDifferenceByDisplayRow, [], 1), displayRowCount, frameCount);
 end
 
 function state = storePendingTimeBin(state)
@@ -113,6 +117,10 @@ state.noiseFloorDb(hasNoiseEstimate, timeBinIndex) = state.pendingNoiseFloorSumD
 powerAboveNoiseDb = state.pendingPowerAboveNoiseMaximumDb;
 powerAboveNoiseDb(~isfinite(powerAboveNoiseDb)) = NaN;
 state.powerAboveNoiseDb(:, timeBinIndex) = powerAboveNoiseDb;
+
+powerAboveCfarThresholdDb = state.pendingPowerAboveCfarThresholdMaximumDb;
+powerAboveCfarThresholdDb(~isfinite(powerAboveCfarThresholdDb)) = NaN;
+state.powerAboveCfarThresholdDb(:, timeBinIndex) = powerAboveCfarThresholdDb;
 state.noiseModelReadinessRatio(timeBinIndex) = state.pendingReadinessRatioSum ...
     / state.pendingFrameCount;
 
@@ -126,6 +134,7 @@ state.pendingPowerMaximumLinear = zeros(displayRowCount, 1, 'single');
 state.pendingNoiseFloorSumDb = zeros(displayRowCount, 1, 'single');
 state.pendingNoiseValueCount = zeros(displayRowCount, 1, 'single');
 state.pendingPowerAboveNoiseMaximumDb = -inf(displayRowCount, 1, 'single');
+state.pendingPowerAboveCfarThresholdMaximumDb = -inf(displayRowCount, 1, 'single');
 state.pendingReadinessRatioSum = single(0);
 state.pendingFrameCount = 0;
 state.pendingCenterTimeSumSec = 0;

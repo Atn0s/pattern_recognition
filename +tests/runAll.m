@@ -4,6 +4,7 @@ function results = runAll()
 results = struct();
 results.coarseStftSmoke = tests.runCoarseStftSmoke();
 results.noiseModelSmoke = tests.runNoiseModelSmoke();
+results.coarseCfarSmoke = tests.runCoarseCfarSmoke();
 results.previewSmoke = tests.runPreviewSmoke();
-fprintf('WBSR tests passed: official STFT, NoiseModel, and Chunk invariance\n');
+fprintf('WBSR tests passed: official STFT, NoiseModel, CFAR, and Chunk invariance\n');
 end

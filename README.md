@@ -1,19 +1,20 @@
 # WBSR MATLAB prototype
 
-当前代码实现了前三个可观察步骤：
+当前代码实现了四个可观察步骤：
 
 ```text
-增量读取 BVSP -> 粗 STFT -> NoiseModel
+增量读取 BVSP -> 粗 STFT -> NoiseModel -> 一维 CFAR
 ```
 
-MATLAB Figure 会同时显示原始功率、估计噪声底和高出噪声底的功率。NoiseModel
-先用频域移动中值排除窄峰，再用“慢速上升、快速下降”的时间跟踪更新背景噪声。
+MATLAB Figure 会同时显示原始功率、估计噪声底、高出噪声底的功率，以及高出 CFAR
+门限的功率。NoiseModel 跟踪长期背景，官方 `phased.CFARDetector` 生成当前 Frame 的
+局部频率门限。
 
 当前粗频谱使用 Signal Processing Toolbox 的周期 Hann 窗和 `spectrogram`。默认
 50% Frame 重叠，Chunk 只负责分批读取，不再为了实时性跳过中间样点。
 
-它尚未实现 CFAR、候选跟踪、DDC、PFB 或制式识别，因此图中的高亮区域还不能被
-解释为已经确认的信号。
+当前 CFAR 只输出频率单元级检测，尚未实现 Region、候选跟踪、DDC、PFB 或制式识别，
+因此第四张图中大于 0 dB 的位置还不能被解释为已经确认的信号。
 
 在 MATLAB 中运行：
 

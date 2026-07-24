@@ -294,6 +294,6 @@ Parallel Computing Toolbox 提供：
 3. 已确认连续 Coarse STFT 的图像效果；
 4. 已完成 NoiseModel 的批量 `movmedian`、`pow2db` 和状态字段改造；
 5. 把 Smoke 测试逐步迁移到 `matlab.unittest`；
-6. 当前只确认 NoiseModel 参数和三张图；
-7. NoiseModel 确认后，先用 `phased.CFARDetector` 建立 CFAR 基线；
+6. 已接入 `phased.CFARDetector` 一维 CA-CFAR 基线和第四张门限余量图；
+7. 当前只确认 CFAR 参数，不开始 Region；
 8. 只有官方实现不能满足已确认需求时，才新增自研算法。

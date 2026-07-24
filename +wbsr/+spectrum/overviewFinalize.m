@@ -15,6 +15,10 @@ if state.pendingFrameCount > 0
     powerAboveNoiseDb = state.pendingPowerAboveNoiseMaximumDb;
     powerAboveNoiseDb(~isfinite(powerAboveNoiseDb)) = NaN;
     state.powerAboveNoiseDb(:, timeBinIndex) = powerAboveNoiseDb;
+
+    powerAboveCfarThresholdDb = state.pendingPowerAboveCfarThresholdMaximumDb;
+    powerAboveCfarThresholdDb(~isfinite(powerAboveCfarThresholdDb)) = NaN;
+    state.powerAboveCfarThresholdDb(:, timeBinIndex) = powerAboveCfarThresholdDb;
     state.noiseModelReadinessRatio(timeBinIndex) = state.pendingReadinessRatioSum ...
         / state.pendingFrameCount;
 
@@ -26,7 +30,7 @@ end
 
 usedTimeBinIndices = 1:state.writtenTimeBinCount;
 
-% 三个矩阵的行对应 rfFrequencyHz，列对应 timeSec。源样点范围仍使用
+% 四个功率矩阵的行对应 rfFrequencyHz，列对应 timeSec。源样点范围仍使用
 % 零基半开区间，可从显示列追溯到输入文件。
 overview.captureId = state.captureId;
 overview.sourcePath = state.sourcePath;
@@ -38,6 +42,7 @@ overview.rfFrequencyHz = state.displayFrequencyHz;
 overview.powerDb = state.powerDb(:, usedTimeBinIndices);
 overview.noiseFloorDb = state.noiseFloorDb(:, usedTimeBinIndices);
 overview.powerAboveNoiseDb = state.powerAboveNoiseDb(:, usedTimeBinIndices);
+overview.powerAboveCfarThresholdDb = state.powerAboveCfarThresholdDb(:, usedTimeBinIndices);
 overview.noiseModelReadinessRatio = state.noiseModelReadinessRatio(usedTimeBinIndices);
 overview.sourceSampleStart = state.sourceSampleStart(usedTimeBinIndices);
 overview.sourceSampleEnd = state.sourceSampleEnd(usedTimeBinIndices);
@@ -45,5 +50,5 @@ overview.nfft = state.nfft;
 overview.overlapSamples = state.overlapSamples;
 overview.hopSamples = state.hopSamples;
 overview.inputFrameCount = state.inputFrameCount;
-overview.aggregationMethod = 'maximum measured/above-noise power; average noise floor';
+overview.aggregationMethod = 'maximum measured/above-noise/above-CFAR power; average noise floor';
 end

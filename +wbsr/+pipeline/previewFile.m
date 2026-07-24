@@ -30,6 +30,7 @@ closeFileWhenDone = onCleanup(@() wbsr.io.fileSourceClose(fileSource));
 
 stftState = wbsr.spectrum.coarseStftInit(capture, cfg.spectrum);
 noiseState = wbsr.noise.noiseModelInit(capture, stftState, cfg.noise);
+cfarState = wbsr.detection.coarseCfarInit(stftState, noiseState.noiseEstimationFrequencyMask, cfg.cfar);
 overviewState = wbsr.spectrum.overviewInit(capture, stftState, cfg.spectrum, processedSourceSampleCount);
 
 processingTimer = tic;
@@ -46,7 +47,8 @@ while ~sourceEnded
 
     [stftState, spectrumFrames] = wbsr.spectrum.coarseStftFeed(stftState, iqChunk);
     [noiseState, noiseFrames] = wbsr.noise.noiseModelFeed(noiseState, spectrumFrames);
-    overviewState = wbsr.spectrum.overviewAppend(overviewState, spectrumFrames, noiseFrames);
+    [cfarState, cfarFrames] = wbsr.detection.coarseCfarFeed(cfarState, spectrumFrames);
+    overviewState = wbsr.spectrum.overviewAppend(overviewState, spectrumFrames, noiseFrames, cfarFrames);
     inputChunkCount = inputChunkCount + uint64(1);
 
     if cfg.runtime.printProgress
@@ -86,6 +88,13 @@ report.overviewTimeBinCount = numel(overview.timeSec);
 report.overviewFrequencyBinCount = numel(overview.rfFrequencyHz);
 report.noiseMedianWindowBinCount = noiseState.medianWindowBinCount;
 report.noiseModelReadinessRatio = noiseState.readinessRatio;
+report.cfarMethod = cfarState.method;
+report.cfarGuardCellCountEachSide = cfarState.guardCellCountEachSide;
+report.cfarTrainingCellCountEachSide = cfarState.trainingCellCountEachSide;
+report.cfarFalseAlarmProbabilityPerCut = cfarState.falseAlarmProbabilityPerCut;
+report.cfarProcessedCutCount = cfarState.processedCutCount;
+report.cfarDetectionCellCount = cfarState.detectionCellCount;
+report.cfarDetectionFraction = double(cfarState.detectionCellCount) / double(cfarState.processedCutCount);
 report.discardedTailSampleCount = stftFlushReport.discardedTailSampleCount;
 report.elapsedSec = elapsedSec;
 report.processingToSignalRatio = elapsedSec / processedDurationSec;

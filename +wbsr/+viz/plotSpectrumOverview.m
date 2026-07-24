@@ -1,7 +1,7 @@
 function figureHandle = plotSpectrumOverview(overview, displayConfig, outputPath)
-%PLOTSPECTRUMOVERVIEW 弹出频谱、噪声底和超噪声功率图。
+%PLOTSPECTRUMOVERVIEW 弹出频谱、噪声底和两种检测门限余量图。
 %
-% overview 中三个矩阵的行对应 RF 频率，列对应时间。outputPath 为空时不保存文件；showFigure 为 false 时创建隐藏 Figure 供导出使用。
+% overview 中四个矩阵的行对应 RF 频率，列对应时间。outputPath 为空时不保存文件；showFigure 为 false 时创建隐藏 Figure 供导出使用。
 
 if nargin < 3
     outputPath = '';
@@ -13,9 +13,9 @@ if displayConfig.showFigure
 end
 
 figureHandle = figure('Visible', figureVisibility, 'Color', 'w', ...
-    'Position', [100, 60, 1400, 900], ...
-    'Name', 'WBSR Spectrum and Noise Overview');
-layout = tiledlayout(figureHandle, 3, 1, 'TileSpacing', 'compact', 'Padding', 'compact');
+    'Position', [100, 30, 1400, 1050], ...
+    'Name', 'WBSR Spectrum, Noise, and CFAR Overview');
+layout = tiledlayout(figureHandle, 4, 1, 'TileSpacing', 'compact', 'Padding', 'compact');
 
 % 原始功率和噪声底共用色阶，二者的绝对 dB 值才能直接比较。
 [lowerPowerDb, upperPowerDb] = powerDisplayLimits(overview.powerDb, displayConfig.powerRangeDb, ...
@@ -47,16 +47,28 @@ powerAboveNoiseImage = imagesc(powerAboveNoiseAxes, overview.timeSec, ...
 powerAboveNoiseImage.AlphaData = isfinite(overview.powerAboveNoiseDb);
 powerAboveNoiseAxes.Color = [0.85, 0.85, 0.85];
 axis(powerAboveNoiseAxes, 'xy');
-xlabel(powerAboveNoiseAxes, 'Time (s)');
 ylabel(powerAboveNoiseAxes, 'RF (MHz)');
 title(powerAboveNoiseAxes, 'Power above estimated noise');
 clim(powerAboveNoiseAxes, displayConfig.powerAboveNoiseRangeDb);
 powerAboveNoiseColorbar = colorbar(powerAboveNoiseAxes);
 powerAboveNoiseColorbar.Label.String = 'Power above noise (dB)';
 
+cfarAxes = nexttile(layout);
+cfarImage = imagesc(cfarAxes, overview.timeSec, ...
+    overview.rfFrequencyHz / 1e6, overview.powerAboveCfarThresholdDb);
+cfarImage.AlphaData = isfinite(overview.powerAboveCfarThresholdDb);
+cfarAxes.Color = [0.85, 0.85, 0.85];
+axis(cfarAxes, 'xy');
+xlabel(cfarAxes, 'Time (s)');
+ylabel(cfarAxes, 'RF (MHz)');
+title(cfarAxes, 'Power above CFAR threshold (detection > 0 dB)');
+clim(cfarAxes, displayConfig.powerAboveCfarThresholdRangeDb);
+cfarColorbar = colorbar(cfarAxes);
+cfarColorbar.Label.String = 'Power above CFAR (dB)';
+
 colormap(figureHandle, turbo(256));
-linkaxes([powerAxes, noiseAxes, powerAboveNoiseAxes], 'xy');
-title(layout, sprintf('WBSR NoiseModel: %s', overview.captureId), 'Interpreter', 'none');
+linkaxes([powerAxes, noiseAxes, powerAboveNoiseAxes, cfarAxes], 'xy');
+title(layout, sprintf('WBSR NoiseModel and CFAR: %s', overview.captureId), 'Interpreter', 'none');
 
 description = sprintf('NFFT %d | overlap %.0f%% | frame hop %.3f ms | %d x %d bins | readiness %.0f%%', ...
     overview.nfft, 100 * overview.overlapSamples / overview.nfft, ...

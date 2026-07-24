@@ -38,6 +38,18 @@ cfg.noise.readinessTimeSec = 0.1;
 cfg.noise.dcGuardHalfWidthHz = 30e3;
 cfg.noise.edgeGuardWidthHz = 100e3;
 
+% 第一版使用官方一维 CA-CFAR，沿每个 STFT Frame 的频率方向检测。
+cfg.cfar.method = 'CA';
+
+% CUT 每侧保留的保护带宽，避免目标本身的谱能量进入训练单元。
+cfg.cfar.guardBandHalfWidthHz = 30e3;
+
+% Guard 外侧每一边用于估计当前局部背景的训练带宽。
+cfg.cfar.trainingBandWidthEachSideHz = 120e3;
+
+% 理想噪声模型下单个 CUT 的理论虚警概率，不表示整段文件的虚警概率。
+cfg.cfar.falseAlarmProbabilityPerCut = 1e-4;
+
 % true 时弹出 Figure；即使为 false，指定 outputPath 仍会创建并保存图。
 cfg.display.showFigure = true;
 
@@ -52,6 +64,9 @@ cfg.display.typicalPowerColorPosition = 0.55;
 
 % 第三张超噪声图固定显示的 [下限, 上限] dB。
 cfg.display.powerAboveNoiseRangeDb = [-6, 30];
+
+% 第四张图显示功率相对 CFAR 门限的余量；0 dB 是检测边界。
+cfg.display.powerAboveCfarThresholdRangeDb = [-6, 15];
 
 % 最多处理的信号时长；inf 表示处理整个输入文件。
 cfg.runtime.maxDurationSec = inf;
