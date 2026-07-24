@@ -29,7 +29,8 @@ for frameIndex = 1:frameCount
         + displayNoiseFloorDb(hasNoiseEstimate, frameIndex);
     state.pendingNoiseValueCount(hasNoiseEstimate) = state.pendingNoiseValueCount(hasNoiseEstimate) + 1;
 
-    state.pendingMaturitySum = state.pendingMaturitySum + noiseFrames.maturity(frameIndex);
+    state.pendingReadinessRatioSum = state.pendingReadinessRatioSum ...
+        + noiseFrames.readinessRatio(frameIndex);
     state.pendingCenterTimeSumSec = state.pendingCenterTimeSumSec + spectrumFrames.timeCenterSec(frameIndex);
     state.pendingSourceSampleEnd = spectrumFrames.sourceSampleEnd(frameIndex);
     state.pendingFrameCount = state.pendingFrameCount + 1;
@@ -112,7 +113,8 @@ state.noiseFloorDb(hasNoiseEstimate, timeBinIndex) = state.pendingNoiseFloorSumD
 powerAboveNoiseDb = state.pendingPowerAboveNoiseMaximumDb;
 powerAboveNoiseDb(~isfinite(powerAboveNoiseDb)) = NaN;
 state.powerAboveNoiseDb(:, timeBinIndex) = powerAboveNoiseDb;
-state.noiseModelMaturity(timeBinIndex) = state.pendingMaturitySum / state.pendingFrameCount;
+state.noiseModelReadinessRatio(timeBinIndex) = state.pendingReadinessRatioSum ...
+    / state.pendingFrameCount;
 
 state.timeSec(timeBinIndex) = state.pendingCenterTimeSumSec / state.pendingFrameCount;
 state.sourceSampleStart(timeBinIndex) = state.pendingSourceSampleStart;
@@ -124,7 +126,7 @@ state.pendingPowerMaximumLinear = zeros(displayRowCount, 1, 'single');
 state.pendingNoiseFloorSumDb = zeros(displayRowCount, 1, 'single');
 state.pendingNoiseValueCount = zeros(displayRowCount, 1, 'single');
 state.pendingPowerAboveNoiseMaximumDb = -inf(displayRowCount, 1, 'single');
-state.pendingMaturitySum = single(0);
+state.pendingReadinessRatioSum = single(0);
 state.pendingFrameCount = 0;
 state.pendingCenterTimeSumSec = 0;
 state.pendingSourceSampleStart = uint64(0);

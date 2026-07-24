@@ -15,7 +15,8 @@ if state.pendingFrameCount > 0
     powerAboveNoiseDb = state.pendingPowerAboveNoiseMaximumDb;
     powerAboveNoiseDb(~isfinite(powerAboveNoiseDb)) = NaN;
     state.powerAboveNoiseDb(:, timeBinIndex) = powerAboveNoiseDb;
-    state.noiseModelMaturity(timeBinIndex) = state.pendingMaturitySum / state.pendingFrameCount;
+    state.noiseModelReadinessRatio(timeBinIndex) = state.pendingReadinessRatioSum ...
+        / state.pendingFrameCount;
 
     state.timeSec(timeBinIndex) = state.pendingCenterTimeSumSec / state.pendingFrameCount;
     state.sourceSampleStart(timeBinIndex) = state.pendingSourceSampleStart;
@@ -37,10 +38,11 @@ overview.rfFrequencyHz = state.displayFrequencyHz;
 overview.powerDb = state.powerDb(:, usedTimeBinIndices);
 overview.noiseFloorDb = state.noiseFloorDb(:, usedTimeBinIndices);
 overview.powerAboveNoiseDb = state.powerAboveNoiseDb(:, usedTimeBinIndices);
-overview.noiseModelMaturity = state.noiseModelMaturity(usedTimeBinIndices);
+overview.noiseModelReadinessRatio = state.noiseModelReadinessRatio(usedTimeBinIndices);
 overview.sourceSampleStart = state.sourceSampleStart(usedTimeBinIndices);
 overview.sourceSampleEnd = state.sourceSampleEnd(usedTimeBinIndices);
 overview.nfft = state.nfft;
+overview.overlapSamples = state.overlapSamples;
 overview.hopSamples = state.hopSamples;
 overview.inputFrameCount = state.inputFrameCount;
 overview.aggregationMethod = 'maximum measured/above-noise power; average noise floor';

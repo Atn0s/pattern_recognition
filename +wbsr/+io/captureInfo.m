@@ -4,17 +4,13 @@ function capture = captureInfo(sourcePath, ioConfig)
 % sourcePath 指向完整的 BVSP 文件。capture 只保存元数据和文件范围，不把 IQ 数据载入内存。
 
 sourcePath = char(sourcePath);
-sourceFile = dir(sourcePath);
-if isempty(sourceFile)
-    error('wbsr:io:captureInfo:NotFound', 'File not found: %s', sourcePath);
-end
 
 [~, fileName, extension] = fileparts(sourcePath);
 if ~strcmpi(extension, '.bvsp')
     error('wbsr:io:captureInfo:UnsupportedFormat', 'Only BVSP files are supported for now.');
 end
 
-bvspHeader = readBvspHeader(sourcePath, sourceFile.bytes);
+bvspHeader = readBvspHeader(sourcePath);
 
 % SDR 参数可能由运行环境提供。配置中的非空值优先于文件头。
 if ~isempty(ioConfig.sampleRateHz)
@@ -46,21 +42,24 @@ capture.durationSec = double(bvspHeader.sampleCount) / bvspHeader.sampleRateHz;
 % 以下字段只用于追溯录制来源，不参与当前频谱算法。
 capture.device = bvspHeader.device;
 capture.gainDb = double(bvspHeader.gainDb);
-capture.fileBytes = uint64(sourceFile.bytes);
+capture.fileBytes = bvspHeader.fileBytes;
 capture.declaredFileBytes = bvspHeader.declaredFileBytes;
 capture.fileIndex = bvspHeader.fileIndex;
 end
 
-function header = readBvspHeader(sourcePath, fileBytes)
+function header = readBvspHeader(sourcePath)
 % BVSP 文件头固定为 112 字节；后续 payload 每 4 字节表示一个 CI16 IQ。
 headerBytes = 112;
-if fileBytes < headerBytes
-    error('wbsr:io:captureInfo:BvspTooShort', 'BVSP file is shorter than its 112-byte header.');
-end
 
 fileId = fopen(sourcePath, 'rb', 'ieee-le');
-if fileId < 0
-    error('wbsr:io:captureInfo:OpenFailed', 'Cannot open file: %s', sourcePath);
+fseek(fileId, 0, 'eof');
+fileBytes = ftell(fileId);
+
+% 短文件的部分头字段仍可能被读出，并最终被误解释为 0 样点录制，
+% 所以这里必须阻止一种可能静默完成的格式错误。
+if fileBytes < headerBytes
+    fclose(fileId);
+    error('wbsr:io:captureInfo:BvspTooShort', 'BVSP file is shorter than its 112-byte header.');
 end
 
 declaredFileBytes = uint64(readScalarAtByteOffset(fileId, 8, 'uint64=>double'));
@@ -92,6 +91,7 @@ end
 header.declaredFileBytes = declaredFileBytes;
 header.fileIndex = fileIndex;
 header.device = char(deviceBytes);
+header.fileBytes = uint64(fileBytes);
 header.sampleRateHz = sampleRateHz;
 header.analogBandwidthHz = analogBandwidthHz;
 header.centerFrequencyHz = centerFrequencyHz;

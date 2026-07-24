@@ -9,6 +9,9 @@
 MATLAB Figure 会同时显示原始功率、估计噪声底和高出噪声底的功率。NoiseModel
 先用频域移动中值排除窄峰，再用“慢速上升、快速下降”的时间跟踪更新背景噪声。
 
+当前粗频谱使用 Signal Processing Toolbox 的周期 Hann 窗和 `spectrogram`。默认
+50% Frame 重叠，Chunk 只负责分批读取，不再为了实时性跳过中间样点。
+
 它尚未实现 CFAR、候选跟踪、DDC、PFB 或制式识别，因此图中的高亮区域还不能被
 解释为已经确认的信号。
 
@@ -43,3 +46,7 @@ cfg = wbsr.defaultConfig();
 
 第一部分的逐步实现顺序、阶段 Gate 和变更回归检查表见
 [宽带潜在信号发现、确认与提取落地流程](docs/implementation/第一部分_宽带潜在信号发现确认与提取落地流程.md)。
+
+预研阶段默认优先使用已安装的 MathWorks 官方工具箱。当前代码可替代位置、参考实现
+和 Parallel Computing Toolbox 使用边界见
+[MATLAB 工具箱使用与替代审计](docs/architecture/MATLAB工具箱使用与替代审计.md)。

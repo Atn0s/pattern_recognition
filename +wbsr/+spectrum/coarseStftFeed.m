@@ -1,18 +1,17 @@
 function [state, spectrumFrames] = coarseStftFeed(state, iqChunk)
-%COARSESTFTFEED 接收一个 IQ Chunk，输出其中能够完成的 STFT Frame。
+%COARSESTFTFEED 用官方 spectrogram 处理缓存中所有完整 STFT Frame。
 %
 % iqChunk 是 Reader 本次提供的一段连续 IQ，不代表一个 STFT 帧：
 %   iqChunk.iq
-%       复数源样点列向量。
+%       complex single 源样点列向量。
 %   iqChunk.sourceSampleStart
 %       iqChunk.iq(1) 在原始采集中的零基绝对样点编号。
 %   iqChunk.sourceSampleEnd
 %       Chunk 末尾之后的绝对样点编号，因此 Chunk 使用半开区间
 %       [sourceSampleStart, sourceSampleEnd)。
 %
-% spectrumFrames 返回本次新产生的所有完整 STFT 帧。帧的起点由
-% state.nextFrameStart 和 state.hopSamples 决定，而不是由 Chunk
-% 边界决定。未凑满 nfft 个样点的尾部会留在 state.bufferIq 中。
+% spectrumFrames 的行对应频率 bin，列对应本次新产生的 Frame。
+% Chunk 只负责分批输入；相邻 Frame 连续或重叠，不跳过中间样点。
 
 % STFT 的绝对样点坐标只有在输入连续时才可信。先拒绝丢样、重叠或
 % 乱序的 Chunk，再把期望位置推进到当前 Chunk 的半开区间末端。
@@ -21,59 +20,31 @@ if iqChunk.sourceSampleStart ~= state.expectedChunkStart
 end
 state.expectedChunkStart = iqChunk.sourceSampleEnd;
 
-% Chunk 边界可能切在 STFT 帧中间，所以不能逐 Chunk 独立做 FFT。
-% 将新样点接在缓存尾部，才能跨 Chunk 拼出同一帧。
-state.bufferIq = [state.bufferIq; iqChunk.iq];
+% Chunk 边界可能切在分析窗中间。缓存只负责把这些边界重新拼成连续
+% 输入，不再承担稀疏抽帧；因此改变 Chunk 大小不会改变 Frame 网格。
+state.stftInputBufferIq = [state.stftInputBufferIq; iqChunk.iq];
 
-% nextFrameStart 和 bufferStart 都是原始采集中的零基绝对样点编号。
-% 两者之差把“下一帧的绝对起点”转换成“它在缓存中的零基偏移”：
-%
-%   bufferIq(nextFrameBufferOffset + 1) <-> 源样点 nextFrameStart
-%
-% 当 hopSamples > nfft 且 Chunk 边界落在两个帧之间时，缓存开头可能
-% 早于下一帧起点，因此不能总是直接从 bufferIq(1) 开始取帧。
-nextFrameBufferOffset = double(state.nextFrameStart - state.bufferStart);
-requiredBufferSampleCount = nextFrameBufferOffset + state.nfft;
-
-% 缓存必须同时包含帧前可能被跳过的前缀和完整的 nfft 个帧样点。
-% 如果还不够，只删除下一帧起点之前永远不会再使用的样点；已经属于
-% 下一帧的部分必须保留，等待后续 Chunk 补齐。返回维度正确的空
-% spectrumFrames，可让下游模块沿用同一处理路径。
-if numel(state.bufferIq) < requiredBufferSampleCount
-    state = discardUnusedBufferPrefix(state);
+% spectrogram 只输出完整分析窗。不足 nfft 的尾部必须跨 Chunk 保留，
+% 否则每个 I/O 边界都会人为丢掉一段样点。
+if numel(state.stftInputBufferIq) < state.nfft
     spectrumFrames = emptySpectrumFrames(state);
     return;
 end
 
-% 第一帧已经确定完整。此后每多出 hopSamples 个样点，就又有一个
-% 帧起点能够得到完整的 nfft 点分析窗。
-samplesAfterFirstFrame = numel(state.bufferIq) - requiredBufferSampleCount;
-frameCount = 1 + floor(samplesAfterFirstFrame / state.hopSamples);
-
-% 每一列保存一个时域帧。预分配避免在循环中反复扩展矩阵。
-frameIqMatrix = complex(single(zeros(state.nfft, frameCount)));
-for frameIndex = 1:frameCount
-    % MATLAB 数组从 1 开始，所以零基缓存偏移要加 1。后续帧只移动
-    % hopSamples；这样同一代码可统一表示重叠、连续或有间隔的帧。
-    firstBufferIndex = nextFrameBufferOffset + 1 + (frameIndex - 1) * state.hopSamples;
-    lastBufferIndex = firstBufferIndex + state.nfft - 1;
-    frameIqMatrix(:, frameIndex) = state.bufferIq(firstBufferIndex:lastBufferIndex);
-end
-
-% Hann 窗降低频谱泄漏；沿第 1 维对每一列独立做 FFT；fftshift 将
-% 零频移到中央，使输出顺序与 state.frequencyOffsetHz 对齐。
-windowedFrameIq = frameIqMatrix .* state.analysisWindow;
-fftValues = fftshift(fft(windowedFrameIq, state.nfft, 1), 1);
-
-% 输出线性功率谱密度而不是 dB，便于 NoiseModel 和其他下游算法在
-% 需要时选择自己的功率域。除以 powerDensityScale 可补偿采样率和窗能量。
-powerLinear = (real(fftValues).^2 + imag(fftValues).^2) / state.powerDensityScale;
+% spectrogram 同时完成分帧、Hann 加窗、FFT 和 PSD 归一化。请求
+% [0, Fs) 双边频率后再 fftshift，可保留项目既有的 [-Fs/2, Fs/2)
+% 坐标约定；输出仍为 single 线性功率谱密度。
+[~, ~, ~, powerTwosidedLinear] = spectrogram( ...
+    state.stftInputBufferIq, state.analysisWindow, state.overlapSamples, ...
+    state.nfft, state.sampleRateHz, 'twosided', 'psd');
+powerLinear = fftshift(powerTwosidedLinear, 1);
+frameCount = size(powerLinear, 2);
 
 % 为每帧保存原始采集中的绝对样点范围，确保结果可以回溯到源文件。
 % frameSourceSampleEnd 是半开区间末端；中心时间使用帧内首末样点的
 % 几何中心。
 frameSourceOffsets = uint64((0:frameCount - 1) * state.hopSamples);
-frameSourceSampleStart = state.nextFrameStart + frameSourceOffsets;
+frameSourceSampleStart = state.stftInputBufferSourceSampleStart + frameSourceOffsets;
 frameSourceSampleEnd = frameSourceSampleStart + uint64(state.nfft);
 frameCenterTimeSec = (double(frameSourceSampleStart) + (state.nfft - 1) / 2) / state.sampleRateHz;
 
@@ -85,23 +56,14 @@ spectrumFrames.sourceSampleStart = frameSourceSampleStart;
 spectrumFrames.sourceSampleEnd = frameSourceSampleEnd;
 spectrumFrames.timeCenterSec = frameCenterTimeSec;
 
-% 下一帧起点按“已输出帧数 x 帧间隔”推进，而不是按本次 Chunk 长度
-% 推进，因此改变 I/O 分块大小不会改变最终 STFT 帧的位置。
-state.nextFrameStart = state.nextFrameStart + uint64(frameCount * state.hopSamples);
+% 每输出一帧只推进一个 hop，不能删除完整 nfft；保留下来的
+% overlapSamples 会成为下一帧的前半部分。末尾不足一帧的新样点也
+% 一并等待后续 Chunk，因此每个中间样点都会进入至少一个完整帧。
+processedHopSampleCount = frameCount * state.hopSamples;
+state.stftInputBufferIq(1:processedHopSampleCount) = [];
+state.stftInputBufferSourceSampleStart = state.stftInputBufferSourceSampleStart ...
+    + uint64(processedHopSampleCount);
 state.frameCount = state.frameCount + uint64(frameCount);
-
-% 下一帧起点之前的缓存以后不可能再被使用：重叠时保留仍需复用的
-% 尾部；有帧间空隙时则连同不会参与 STFT 的间隔样点一起删除。
-state = discardUnusedBufferPrefix(state);
-end
-
-function state = discardUnusedBufferPrefix(state)
-% 只删除绝对位置早于 nextFrameStart 的缓存前缀。min 防止下一帧尚
-% 位于未接收的未来位置时，删除数量超过当前实际缓存长度。
-samplesToDiscard = min(numel(state.bufferIq), double(state.nextFrameStart - state.bufferStart));
-
-state.bufferIq(1:samplesToDiscard) = [];
-state.bufferStart = state.bufferStart + uint64(samplesToDiscard);
 end
 
 function spectrumFrames = emptySpectrumFrames(state)

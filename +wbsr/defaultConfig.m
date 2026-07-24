@@ -15,8 +15,9 @@ cfg.io.chunkDurationSec = 0.010;
 % 一个 STFT Frame 使用的复数 IQ 样点数，也是每帧的 FFT bin 数。
 cfg.spectrum.nfft = 8192;
 
-% 相邻 STFT Frame 起点的时间间隔，决定粗频谱的时间采样周期。
-cfg.spectrum.framePeriodSec = 0.001;
+% 相邻 STFT Frame 的重叠比例，无量纲且范围为 [0, 1)。默认 50%
+% 配合周期 Hann 窗，使连续样点不会只落在窗边缘的低权重区域。
+cfg.spectrum.frameOverlapRatio = 0.5;
 
 % Overview 最多保留的频率行数和时间列数；只限制显示内存。
 cfg.spectrum.maxDisplayFrequencyBins = 4096;
@@ -29,8 +30,9 @@ cfg.noise.medianWindowHz = 400e3;
 cfg.noise.riseTimeConstantSec = 1.0;
 cfg.noise.fallTimeConstantSec = 0.1;
 
-% 模型积累这么长的输入后 maturity 达到 1；它不是识别置信概率。
-cfg.noise.maturityTimeSec = 0.1;
+% 模型累计更新这么长时间后 readinessRatio 达到 1；它只表示初始化
+% 是否充分，不是信号存在概率或识别置信度。
+cfg.noise.readinessTimeSec = 0.1;
 
 % DC 两侧不参与噪声学习的半宽，以及模拟带宽每侧排除的边缘宽度。
 cfg.noise.dcGuardHalfWidthHz = 30e3;

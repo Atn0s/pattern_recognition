@@ -37,18 +37,28 @@ secondFrameGroup.powerLinear = syntheticFrames.powerLinear(:, 38:end);
 
 splitNoiseFloorDb = [firstGroupOutput.noiseFloorDb, secondGroupOutput.noiseFloorDb];
 splitPowerAboveNoiseDb = [firstGroupOutput.powerAboveNoiseDb, secondGroupOutput.powerAboveNoiseDb];
-splitMaturity = [firstGroupOutput.maturity, secondGroupOutput.maturity];
+splitReadinessRatio = [firstGroupOutput.readinessRatio, secondGroupOutput.readinessRatio];
 
 assert(isequaln(singleCallOutput.noiseFloorDb, splitNoiseFloorDb));
 assert(isequaln(singleCallOutput.powerAboveNoiseDb, splitPowerAboveNoiseDb));
-assert(isequal(singleCallOutput.maturity, splitMaturity));
+assert(isequal(singleCallOutput.readinessRatio, splitReadinessRatio));
 assert(isequaln(singleCallState.noiseFloorDb, splitCallState.noiseFloorDb));
 
-assert(all(isnan(singleCallOutput.noiseFloorDb(~singleCallState.noiseLearningMask, :)), 'all'));
-assert(all(isfinite(singleCallOutput.noiseFloorDb(singleCallState.noiseLearningMask, :)), 'all'));
+assert(all(isnan(singleCallOutput.noiseFloorDb(~singleCallState.noiseEstimationFrequencyMask, :)), 'all'));
+assert(all(isfinite(singleCallOutput.noiseFloorDb(singleCallState.noiseEstimationFrequencyMask, :)), 'all'));
 assert(abs(double(singleCallOutput.noiseFloorDb(signalCenterBinIndex, end)) + 90) < 0.01);
 assert(double(singleCallOutput.powerAboveNoiseDb(signalCenterBinIndex, end)) > 39);
-assert(singleCallOutput.maturity(end) == 1);
+assert(singleCallOutput.readinessRatio(end) == 1);
+
+% 第一帧还没有时间历史，输出应等于官方 movmedian 的直接频域估计。
+firstFramePowerLinear = syntheticFrames.powerLinear(:, 1);
+firstFramePowerLinear(~singleCallState.noiseEstimationFrequencyMask) = NaN;
+expectedFirstNoiseFloorLinear = movmedian( ...
+    firstFramePowerLinear, singleCallState.medianWindowBinCount, ...
+    'omitnan', 'Endpoints', 'shrink');
+expectedFirstNoiseFloorDb = pow2db(max(expectedFirstNoiseFloorLinear, realmin('single')));
+expectedFirstNoiseFloorDb(~singleCallState.noiseEstimationFrequencyMask) = NaN;
+assert(isequaln(singleCallOutput.noiseFloorDb(:, 1), expectedFirstNoiseFloorDb));
 
 % 从同一初始噪声底分别制造上升和下降，确认下降跟踪明显更快。
 baselineFrames.powerLinear = 1e-9 * ones(stftState.nfft, 1, 'single');

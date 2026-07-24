@@ -11,9 +11,6 @@ end
 chunkSampleCount = round(capture.sampleRateHz * ioConfig.chunkDurationSec);
 
 fileId = fopen(capture.sourcePath, 'rb', capture.byteOrder);
-if fileId < 0
-    error('wbsr:io:fileSourceInit:OpenFailed', 'Unable to open IQ input: %s', capture.sourcePath);
-end
 if fseek(fileId, capture.headerBytes, 'bof') ~= 0
     fclose(fileId);
     error('wbsr:io:fileSourceInit:HeaderSeek', 'Cannot seek past the BVSP header.');
