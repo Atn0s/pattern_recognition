@@ -5,6 +5,8 @@ results = struct();
 results.coarseStftSmoke = tests.runCoarseStftSmoke();
 results.noiseModelSmoke = tests.runNoiseModelSmoke();
 results.coarseCfarSmoke = tests.runCoarseCfarSmoke();
+results.coarseRegionSmoke = tests.runCoarseRegionSmoke();
+results.coarseTrackerSmoke = tests.runCoarseTrackerSmoke();
 results.previewSmoke = tests.runPreviewSmoke();
-fprintf('WBSR tests passed: official STFT, NoiseModel, CFAR, and Chunk invariance\n');
+fprintf('WBSR tests passed: official STFT, standalone NoiseModel, CFAR, Region, Tracker, and Chunk invariance\n');
 end

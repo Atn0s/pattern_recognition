@@ -1,20 +1,23 @@
 # WBSR MATLAB prototype
 
-当前代码实现了四个可观察步骤：
+当前主流程实现了五个可观察步骤：
 
 ```text
-增量读取 BVSP -> 粗 STFT -> NoiseModel -> 一维 CFAR
+增量读取 BVSP -> 粗 STFT -> 一维 CFAR -> 逐帧 Region -> CandidateTracker
 ```
 
-MATLAB Figure 会同时显示原始功率、估计噪声底、高出噪声底的功率，以及高出 CFAR
-门限的功率。NoiseModel 跟踪长期背景，官方 `phased.CFARDetector` 生成当前 Frame 的
-局部频率门限。
+MATLAB 会弹出两个窗口：主窗口显示原始功率、CFAR 门限余量和逐帧 Region；
+Tracker 时间线窗口让每条已确认 Track 独占一行，避免全带宽 RF 纵轴压缩轨迹。
+NoiseModel 目前不参与 CFAR 或 Region 判决，已从预览主流程旁路；模块和独立回归
+测试仍保留，等后续确实需要长期背景或 SNR 估计时再接回。
 
 当前粗频谱使用 Signal Processing Toolbox 的周期 Hann 窗和 `spectrogram`。默认
-50% Frame 重叠，Chunk 只负责分批读取，不再为了实时性跳过中间样点。
+20% Frame 重叠，Chunk 只负责分批读取，不跳过中间样点。
 
-当前 CFAR 只输出频率单元级检测，尚未实现 Region、候选跟踪、DDC、PFB 或制式识别，
-因此第四张图中大于 0 dB 的位置还不能被解释为已经确认的信号。
+当前 Region 使用官方 `imclose` 填补同一 Frame 频率方向上的单 bin 缺口，再用
+`bwconncomp` 合并连续 frequency bin。Tracker 使用官方
+`assignDetectionsToTracks` 关联相邻 Frame，并允许已确认轨迹跨越 TDMA 空档。
+合格 Track 仍是粗候选，镜像去重、局部确认、DDC、PFB 和制式识别尚未实现。
 
 在 MATLAB 中运行：
 
@@ -33,7 +36,7 @@ cfg = wbsr.defaultConfig();
     cfg);
 ```
 
-默认只弹出 Figure，不保存图片。需要保存时再显式传入：
+默认只弹出窗口，不保存图片。需要保存主窗口时再显式传入：
 
 ```matlab
 [overview, report] = wbsr.pipeline.previewFile( ...

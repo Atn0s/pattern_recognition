@@ -1,21 +1,14 @@
-function state = noiseModelInit(capture, stftState, noiseConfig)
+function state = noiseModelInit(capture, stftState, noiseConfig, noiseEstimationFrequencyMask)
 %NOISEMODELINIT 将 Hz 和秒配置转换为逐 Frame 噪声跟踪状态。
 %
-% capture 和 stftState 决定频率 bin、Frame hop 及可学习频带。
-% state 只保留下一批 Frame 仍需要的噪声底和固定派生参数。
+% capture 和 stftState 决定频率 bin 与 Frame hop。输入 mask 是 nfft x 1
+% logical，由检测搜索频带统一提供；state 保留跨 feed 的噪声底。
 
 % medianWindowHz 是频域背景估计宽度，不是信道带宽。转换为奇数个
 % frequency bin 后，待估计 bin 才能位于移动中值窗口中央。
 frequencyBinSpacingHz = capture.sampleRateHz / stftState.nfft;
 medianWindowBinCount = round(noiseConfig.medianWindowHz / frequencyBinSpacingHz);
 medianWindowBinCount = max(3, 2 * floor(medianWindowBinCount / 2) + 1);
-
-% 模拟带宽边缘可能已被前端滤波器压低，零中频 DC 附近可能包含固定
-% 杂散；这些位置不应学习为普通背景，也不输出噪声估计。
-noiseLearningHalfBandwidthHz = capture.analogBandwidthHz / 2 - noiseConfig.edgeGuardWidthHz;
-frequencyOffsetHz = stftState.frequencyOffsetHz;
-noiseEstimationFrequencyMask = abs(frequencyOffsetHz) <= noiseLearningHalfBandwidthHz ...
-    & abs(frequencyOffsetHz) >= noiseConfig.dcGuardHalfWidthHz;
 
 % frameHopSec 是相邻 Frame 起点的时间差，不是 nfft/Fs 的分析窗时长。
 % alpha = 1-exp(-dt/tau) 使相同的秒级时间常数不依赖 STFT hop。

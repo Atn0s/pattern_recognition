@@ -24,12 +24,17 @@ assert(referenceReport.capture.headerBytes == 112);
 assert(isequal(referenceOverview.sourceSampleStart, alternateChunkOverview.sourceSampleStart));
 assert(isequal(referenceOverview.sourceSampleEnd, alternateChunkOverview.sourceSampleEnd));
 assert(isequal(referenceOverview.powerDb, alternateChunkOverview.powerDb));
-assert(isequaln(referenceOverview.noiseFloorDb, alternateChunkOverview.noiseFloorDb));
-assert(isequaln(referenceOverview.powerAboveNoiseDb, alternateChunkOverview.powerAboveNoiseDb));
 assert(isequaln(referenceOverview.powerAboveCfarThresholdDb, alternateChunkOverview.powerAboveCfarThresholdDb));
-assert(isequal(referenceOverview.noiseModelReadinessRatio, ...
-    alternateChunkOverview.noiseModelReadinessRatio));
+assert(isequal(referenceOverview.frameRegionMask, alternateChunkOverview.frameRegionMask));
+assert(isequal(referenceOverview.qualifiedTrackMask, alternateChunkOverview.qualifiedTrackMask));
 assert(referenceReport.cfarDetectionCellCount == alternateChunkReport.cfarDetectionCellCount);
+assert(referenceReport.frameRegionCount == alternateChunkReport.frameRegionCount);
+assert(referenceReport.maximumRegionCountPerFrame == alternateChunkReport.maximumRegionCountPerFrame);
+assert(referenceReport.totalTrackCount == alternateChunkReport.totalTrackCount);
+assert(referenceReport.qualifiedTrackCount == alternateChunkReport.qualifiedTrackCount);
+assert(referenceReport.rejectedTrackCount == alternateChunkReport.rejectedTrackCount);
+assert(isequaln(referenceReport.qualifiedTracks, alternateChunkReport.qualifiedTracks));
+assert(referenceReport.stftOverlapSamples == round(referenceReport.stftNfft * 0.2));
 
 result = struct( ...
     'passed', true, ...
@@ -39,5 +44,6 @@ result = struct( ...
     'alternateChunkCount', alternateChunkReport.inputChunkCount, ...
     'maxChunkSplitDifferenceDb', 0, ...
     'cfarDetectionCellCount', referenceReport.cfarDetectionCellCount, ...
-    'noiseModelReadinessRatio', referenceReport.noiseModelReadinessRatio);
+    'frameRegionCount', referenceReport.frameRegionCount, ...
+    'qualifiedTrackCount', referenceReport.qualifiedTrackCount);
 end

@@ -10,7 +10,7 @@ function state = coarseStftInit(capture, spectrumConfig)
 %       边界只是 I/O 边界，不是 STFT 帧边界。
 %   frame（频谱帧）：
 %       一段长度为 nfft 的分析窗及其功率谱。相邻帧按 hopSamples
-%       推进，默认 50% 重叠，因此所有中间样点都会参与分析。
+%       推进，默认 20% 重叠，因此所有中间样点仍会参与分析。
 %   buffer（缓存）：
 %       跨 Chunk 保留、尚可能被下一帧使用的连续 IQ 样点。
 
@@ -35,8 +35,8 @@ frequencyOffsetHz = ((-nfft / 2):(nfft / 2 - 1)).' * frequencyBinSpacingHz;
 %   nfft
 %       每个 STFT 帧的源样点数，也是每帧的 FFT bin 数。
 %   overlapSamples
-%       相邻帧重复使用的源样点数。默认 nfft/2，使周期 Hann 窗覆盖
-%       连续且避免帧边界附近的短突发只获得接近零的窗权重。
+%       相邻帧重复使用的源样点数。默认 nfft 的 20%，是在当前长突发
+%       检测效果与 Frame 数之间实测选择的折中。
 %   hopSamples
 %       相邻帧起点的源样点间隔，等于 nfft - overlapSamples。
 %   sampleRateHz

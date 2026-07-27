@@ -41,21 +41,16 @@ state.framesPerDisplayColumn = framesPerDisplayColumn;
 
 % 所有显示矩阵的行是 RF frequency bin，列是聚合后的 time bin。
 state.powerDb = nan(displayFrequencyBinCount, displayTimeBinCapacity, 'single');
-state.noiseFloorDb = nan(displayFrequencyBinCount, displayTimeBinCapacity, 'single');
-state.powerAboveNoiseDb = nan(displayFrequencyBinCount, displayTimeBinCapacity, 'single');
 state.powerAboveCfarThresholdDb = nan(displayFrequencyBinCount, displayTimeBinCapacity, 'single');
-state.noiseModelReadinessRatio = nan(1, displayTimeBinCapacity, 'single');
+state.frameRegionMask = false(displayFrequencyBinCount, displayTimeBinCapacity);
 state.timeSec = nan(1, displayTimeBinCapacity);
 state.sourceSampleStart = zeros(1, displayTimeBinCapacity, 'uint64');
 state.sourceSampleEnd = zeros(1, displayTimeBinCapacity, 'uint64');
 
 % pending... 字段只累计尚未凑满一个显示 time bin 的 Frame。
 state.pendingPowerMaximumLinear = zeros(displayFrequencyBinCount, 1, 'single');
-state.pendingNoiseFloorSumDb = zeros(displayFrequencyBinCount, 1, 'single');
-state.pendingNoiseValueCount = zeros(displayFrequencyBinCount, 1, 'single');
-state.pendingPowerAboveNoiseMaximumDb = -inf(displayFrequencyBinCount, 1, 'single');
 state.pendingPowerAboveCfarThresholdMaximumDb = -inf(displayFrequencyBinCount, 1, 'single');
-state.pendingReadinessRatioSum = single(0);
+state.pendingFrameRegionMask = false(displayFrequencyBinCount, 1);
 state.pendingFrameCount = 0;
 state.pendingCenterTimeSumSec = 0;
 state.pendingSourceSampleStart = uint64(0);
@@ -63,6 +58,8 @@ state.pendingSourceSampleEnd = uint64(0);
 
 state.writtenTimeBinCount = 0;
 state.inputFrameCount = uint64(0);
+state.frameRegionCount = uint64(0);
+state.maximumRegionCountPerFrame = uint32(0);
 
 % 这些元数据随最终 Overview 返回，用于绘图和结果追溯。
 state.captureId = capture.captureId;

@@ -15,13 +15,20 @@ cfg.io.chunkDurationSec = 0.010;
 % 一个 STFT Frame 使用的复数 IQ 样点数，也是每帧的 FFT bin 数。
 cfg.spectrum.nfft = 8192;
 
-% 相邻 STFT Frame 的重叠比例，无量纲且范围为 [0, 1)。默认 50%
-% 配合周期 Hann 窗，使连续样点不会只落在窗边缘的低权重区域。
-cfg.spectrum.frameOverlapRatio = 0.5;
+% 相邻 STFT Frame 的重叠比例。20% 不跳过源样点，并将完整 3.bvsp
+% 的 Frame 数从 14999 降到 9374；10% 额外收益很小且窗边缘更薄弱。
+cfg.spectrum.frameOverlapRatio = 0.2;
 
 % Overview 最多保留的频率行数和时间列数；只限制显示内存。
 cfg.spectrum.maxDisplayFrequencyBins = 4096;
 cfg.spectrum.maxDisplayTimeBins = 2000;
+
+% 宽带搜索排除零中频 DC 附近，以及模拟带宽两侧不可靠的边缘。
+cfg.search.dcGuardHalfWidthHz = 30e3;
+cfg.search.edgeGuardWidthHz = 100e3;
+
+% NoiseModel 当前不进入 previewFile 主路径，以下参数只保留给独立参考
+% 模块和回归测试，待需要长期背景或 SNR 估计时再接回。
 
 % 频域移动中值窗口宽度。它用于估计局部背景，不是无线信道带宽。
 cfg.noise.medianWindowHz = 400e3;
@@ -33,10 +40,6 @@ cfg.noise.fallTimeConstantSec = 0.1;
 % 模型累计更新这么长时间后 readinessRatio 达到 1；它只表示初始化
 % 是否充分，不是信号存在概率或识别置信度。
 cfg.noise.readinessTimeSec = 0.1;
-
-% DC 两侧不参与噪声学习的半宽，以及模拟带宽每侧排除的边缘宽度。
-cfg.noise.dcGuardHalfWidthHz = 30e3;
-cfg.noise.edgeGuardWidthHz = 100e3;
 
 % 第一版使用官方一维 CA-CFAR，沿每个 STFT Frame 的频率方向检测。
 cfg.cfar.method = 'CA';
@@ -50,6 +53,25 @@ cfg.cfar.trainingBandWidthEachSideHz = 120e3;
 % 理想噪声模型下单个 CUT 的理论虚警概率，不表示整段文件的虚警概率。
 cfg.cfar.falseAlarmProbabilityPerCut = 1e-4;
 
+% 同一 Frame 的 Region 内最多允许一个未通过 CFAR 的 frequency bin，
+% 避免窄带频谱中的单 bin 凹口把一个候选机械切成两个区域。
+cfg.region.maximumGapBinCount = 1;
+
+% 两个相邻 Frame 的 Region 中心相差不超过该频率时，Tracker 才允许
+% 建立关联。15 kHz 对应当前 8192 点 STFT 的两个 frequency bin。
+cfg.tracker.associationFrequencyToleranceHz = 15e3;
+
+% 尚未确认的轨迹只允许短暂丢失，避免单帧 CFAR 毛刺长期占用状态。
+cfg.tracker.tentativeMaximumInactiveTimeSec = 2e-3;
+
+% 已确认轨迹允许跨过 TDMA 关闭时隙；80 ms 大于当前 DMR 的典型
+% 单时隙空档，但不会把长时间后再次出现的同频信号无限合并。
+cfg.tracker.qualifiedMaximumInactiveTimeSec = 80e-3;
+
+% Region 累计被检测到这么长时间后，轨迹由 TENTATIVE 变为 QUALIFIED。
+% 使用秒而不是固定 Frame 数，使修改 STFT overlap 后语义保持不变。
+cfg.tracker.qualificationMinimumActiveTimeSec = 2e-3;
+
 % true 时弹出 Figure；即使为 false，指定 outputPath 仍会创建并保存图。
 cfg.display.showFigure = true;
 
@@ -62,10 +84,7 @@ cfg.display.powerRangeDb = 80;
 % 典型背景功率在色图中的相对位置；0.55 对应黄绿色附近。
 cfg.display.typicalPowerColorPosition = 0.55;
 
-% 第三张超噪声图固定显示的 [下限, 上限] dB。
-cfg.display.powerAboveNoiseRangeDb = [-6, 30];
-
-% 第四张图显示功率相对 CFAR 门限的余量；0 dB 是检测边界。
+% 第二张图显示功率相对 CFAR 门限的余量；0 dB 是检测边界。
 cfg.display.powerAboveCfarThresholdRangeDb = [-6, 15];
 
 % 最多处理的信号时长；inf 表示处理整个输入文件。

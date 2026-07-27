@@ -1,5 +1,5 @@
 function [overview, report] = previewFile(sourcePath, cfg, outputPath)
-%PREVIEWFILE 增量读取一个 IQ 文件，生成粗频谱和噪声底预览。
+%PREVIEWFILE 增量读取一个 IQ 文件，生成粗频谱、Region 和 Track 预览。
 %
 % sourcePath 是完整输入文件路径。overview 是有界显示摘要，不保存原始宽带 IQ；report 记录本次处理范围和运行时间。
 %
@@ -29,8 +29,10 @@ fileSource = wbsr.io.fileSourceInit(capture, cfg.io, processedSourceSampleCount)
 closeFileWhenDone = onCleanup(@() wbsr.io.fileSourceClose(fileSource));
 
 stftState = wbsr.spectrum.coarseStftInit(capture, cfg.spectrum);
-noiseState = wbsr.noise.noiseModelInit(capture, stftState, cfg.noise);
-cfarState = wbsr.detection.coarseCfarInit(stftState, noiseState.noiseEstimationFrequencyMask, cfg.cfar);
+searchFrequencyMask = wbsr.detection.coarseSearchMask(capture, stftState, cfg.search);
+cfarState = wbsr.detection.coarseCfarInit(stftState, searchFrequencyMask, cfg.cfar);
+regionState = wbsr.detection.coarseRegionInit(capture, stftState, cfg.region);
+trackerState = wbsr.tracking.coarseTrackerInit(capture, stftState, cfg.tracker);
 overviewState = wbsr.spectrum.overviewInit(capture, stftState, cfg.spectrum, processedSourceSampleCount);
 
 processingTimer = tic;
@@ -46,9 +48,10 @@ while ~sourceEnded
     end
 
     [stftState, spectrumFrames] = wbsr.spectrum.coarseStftFeed(stftState, iqChunk);
-    [noiseState, noiseFrames] = wbsr.noise.noiseModelFeed(noiseState, spectrumFrames);
     [cfarState, cfarFrames] = wbsr.detection.coarseCfarFeed(cfarState, spectrumFrames);
-    overviewState = wbsr.spectrum.overviewAppend(overviewState, spectrumFrames, noiseFrames, cfarFrames);
+    [regionState, regionFrames] = wbsr.detection.coarseRegionFeed(regionState, spectrumFrames, cfarFrames);
+    [trackerState, ~] = wbsr.tracking.coarseTrackerFeed(trackerState, spectrumFrames, regionFrames);
+    overviewState = wbsr.spectrum.overviewAppend(overviewState, spectrumFrames, cfarFrames, regionFrames);
     inputChunkCount = inputChunkCount + uint64(1);
 
     if cfg.runtime.printProgress
@@ -61,7 +64,12 @@ while ~sourceEnded
 end
 
 [stftState, stftFlushReport] = wbsr.spectrum.coarseStftFlush(stftState);
+[~, trackCatalog] = wbsr.tracking.coarseTrackerFlush(trackerState);
 overview = wbsr.spectrum.overviewFinalize(overviewState);
+overview.qualifiedTrackMask = wbsr.tracking.coarseTrackMaskForOverview(overview, trackCatalog.qualifiedTracks);
+overview.qualifiedTracks = trackCatalog.qualifiedTracks;
+overview.qualifiedTrackCount = trackCatalog.qualifiedTrackCount;
+overview.rejectedTrackCount = trackCatalog.rejectedTrackCount;
 elapsedSec = toc(processingTimer);
 
 % 无输出路径时只弹窗；隐藏 Figure 时仍允许显式保存诊断图。
@@ -71,6 +79,12 @@ if shouldCreateFigure
     if ~cfg.display.showFigure
         close(figureHandle);
     end
+end
+
+% Tracker 使用独立时间线窗口，每条轨迹占一行，避免全带宽 RF 纵轴
+% 把相邻轨迹压缩成不可分辨的单像素线。隐藏导出时不额外创建该窗口。
+if cfg.display.showFigure
+    wbsr.viz.plotTrackerTimeline(overview);
 end
 
 processedDurationSec = double(processedSourceSampleCount) / capture.sampleRateHz;
@@ -86,8 +100,6 @@ report.stftOverlapSamples = stftState.overlapSamples;
 report.stftHopSamples = stftState.hopSamples;
 report.overviewTimeBinCount = numel(overview.timeSec);
 report.overviewFrequencyBinCount = numel(overview.rfFrequencyHz);
-report.noiseMedianWindowBinCount = noiseState.medianWindowBinCount;
-report.noiseModelReadinessRatio = noiseState.readinessRatio;
 report.cfarMethod = cfarState.method;
 report.cfarGuardCellCountEachSide = cfarState.guardCellCountEachSide;
 report.cfarTrainingCellCountEachSide = cfarState.trainingCellCountEachSide;
@@ -95,6 +107,15 @@ report.cfarFalseAlarmProbabilityPerCut = cfarState.falseAlarmProbabilityPerCut;
 report.cfarProcessedCutCount = cfarState.processedCutCount;
 report.cfarDetectionCellCount = cfarState.detectionCellCount;
 report.cfarDetectionFraction = double(cfarState.detectionCellCount) / double(cfarState.processedCutCount);
+report.regionMaximumGapBinCount = regionState.maximumGapBinCount;
+report.frameRegionCount = regionState.frameRegionCount;
+report.maximumRegionCountPerFrame = regionState.maximumRegionCountPerFrame;
+report.trackerAssignmentMethod = trackCatalog.assignmentMethod;
+report.totalTrackCount = trackCatalog.totalTrackCount;
+report.qualifiedTrackCount = trackCatalog.qualifiedTrackCount;
+report.rejectedTrackCount = trackCatalog.rejectedTrackCount;
+report.maximumActiveTrackCount = trackCatalog.maximumActiveTrackCount;
+report.qualifiedTracks = trackCatalog.qualifiedTracks;
 report.discardedTailSampleCount = stftFlushReport.discardedTailSampleCount;
 report.elapsedSec = elapsedSec;
 report.processingToSignalRatio = elapsedSec / processedDurationSec;

@@ -1,6 +1,6 @@
 # MATLAB 工具箱使用策略与替代审计
 
-> 审计日期：2026-07-24
+> 审计日期：2026-07-27
 >
 > 当前环境：MATLAB R2022b（9.13），已安装 Signal Processing Toolbox、
 > DSP System Toolbox、Phased Array System Toolbox、Image Processing Toolbox、
@@ -38,7 +38,8 @@ Parallel Computing Toolbox 不再被禁止。项目保留确定性串行基线�
 | DSP System Toolbox | `dsp.FIRDecimator`、`dsp.FIRRateConverter` | 降采样和有理数采样率转换 |
 | DSP System Toolbox | `dsp.Channelizer`、`dsp.ChannelSynthesizer` | PFB 分析/合成滤波器组 |
 | Phased Array System Toolbox | `phased.CFARDetector`、`phased.CFARDetector2D` | 一维和二维 CFAR 基线 |
-| Image Processing Toolbox | `bwconncomp`、`regionprops` | 时频二值区域合并与属性统计 |
+| Image Processing Toolbox | `imclose`、`bwconncomp`、`regionprops` | 频率缺口闭合、二值区域合并与属性统计 |
+| Computer Vision Toolbox | `assignDetectionsToTracks` | Region 与 Track 的全局一对一分配 |
 | Sensor Fusion and Tracking Toolbox | `trackerGNN`、`trackerJPDA` | 候选跟踪对照，是否适用需实测 |
 | Parallel Computing Toolbox | `parfor`、`parfeval`、`parpool`、`gpuArray`、`batch` | 参数扫描、独立任务和性能试验 |
 
@@ -100,14 +101,15 @@ hopSamples = 61440
 
 ```text
 nfft = 8192
-overlapSamples = 4096
-hopSamples = 4096
-frameHopSec = 66.667 us
+overlapSamples = 1638
+hopSamples = 6554
+frameHopSec = 106.673 us
 ```
 
-采用 50% 重叠而不是仅仅 `hopSamples = nfft`，是因为 Hann 窗在两端权重接近零。
-重叠后，帧边界附近的短突发还能在相邻 Frame 的较高窗权重区域被观察到。除 EOF
-处不足完整分析窗的尾部外，中间样点不会被跳过。
+`3.bvsp` 实测中，50%、20% 和 10% 重叠都保留了已知 DMR。对应完整流水线时间约为
+19.0、13.5 和 12.9 秒；10% 相比 20% 只减少约 0.6 秒，但周期 Hann 窗交界位置的
+最差权重更低，因此当前默认采用 20%。除 EOF 处不足完整分析窗的尾部外，中间样点
+不会被跳过。
 
 最终选择 `spectrogram` 作为当前批量 Chunk 的官方主路径，原因是：
 
@@ -121,10 +123,14 @@ frameHopSec = 66.667 us
 
 - 不规则 Chunk 切分与整段 `spectrogram` 逐元素一致；
 - 相同 Frame 的 `spectrogram` 与 `periodogram` 逐元素一致；
-- 1 秒 `1.bvsp` 得到 14999 个 Frame，无未覆盖的 EOF 尾样点；
+- 1 秒 `3.bvsp` 在默认 20% 重叠下得到 9374 个 Frame；
 - 10 ms 与 7.3 ms Chunk 的 0.1 秒真实数据结果逐元素一致。
 
 ### 3.4 NoiseModel
+
+NoiseModel 的实现和回归测试保留，但它目前既不产生 CFAR 门限，也不参与 Region
+判决，因此已从 `previewFile` 主路径旁路。以下内容记录独立参考模块的实现，不代表
+当前预览每次都会执行。
 
 频域背景估计已经改为沿第 1 维一次处理本批全部 Frame：
 
@@ -168,16 +174,16 @@ $$
 - `readinessIncreasePerFrame`、`readinessRatio`：模型初始化充分度，不是概率；
 - `processedFrameCount`：已经顺序更新的 Frame 数。
 
-相同 1 秒真实数据的完整流水线由约 7.89 秒降至约 7.16 秒，约缩短 9%；合成数值
-基线和不同 Chunk 切分结果保持不变。
+合成数值基线和不同 Chunk 切分结果保持不变。搜索频带、DC 保护和模拟带宽边缘保护
+已经移到独立的 `coarseSearchMask`，因此旁路 NoiseModel 不会改变 CFAR 的有效 CUT。
 
 ### 3.5 SpectrumOverview
 
-当前频率和时间合并使用 `reshape`、`max`、`sum` 和逻辑索引。这些本身就是 MATLAB
+当前频率和时间合并使用 `reshape`、`max` 和逻辑索引。这些本身就是 MATLAB
 适合矩阵批处理的基础函数，且明确实现了：
 
-- 功率和超噪声量取最大值；
-- 噪声底取平均；
+- 功率和 CFAR 门限余量取最大值；
+- Region mask 取逻辑并集；
 - `NaN` 和补齐值使用不同规则。
 
 `blockproc`、`imresize` 等图像函数会隐藏这些聚合语义并增加依赖。
@@ -191,12 +197,38 @@ $$
 
 采用建议：
 
-- 正式三联图继续使用当前公共 `SpectrumOverview`；
+- 主三联图继续使用当前公共 `SpectrumOverview`，合格 Track 使用独立时间线窗口；
 - 交互式观察单个流或快速检查参数时，可用 `dsp.SpectrumAnalyzer`；
 - 原始时频图快速诊断可用无输出参数的 `stft`、`spectrogram` 或 `pspectrum`；
 - 工具箱诊断图不替代最终可追溯的 Overview。
 
-### 3.7 BVSP 输入
+### 3.7 DetectionRegion
+
+当前 Region 对本批 `frequency bin x Frame` 检测矩阵调用频率向 `imclose`，填补每个
+Frame 内最多一个未检测 bin，再逐列调用 `bwconncomp(..., 4)`。逐列处理是有意的：
+时间方向关联属于 Tracker，不能在 Region 阶段用二维连通域提前合并。
+
+项目适配层只补充源样点范围、绝对 RF 边界、峰值和门限余量。`regionprops` 暂未
+加入，因为这些坐标已经由 SpectrumFrame 和频率轴直接给出，额外属性转换没有收益。
+
+真实 `3.bvsp` 在 20% 重叠且旁路 NoiseModel 后，完整 STFT、CFAR、Region 和
+Overview 约需 12.3 秒，Overview 约 55.9 MiB，未引入整段宽带 IQ 缓存。合成测试
+以官方闭运算和连通域结果作为 Golden Reference，并确认改变 Chunk 切分不改变
+Region。
+
+### 3.8 CandidateTracker
+
+当前使用 `assignDetectionsToTracks` 对每个 Frame 的轨迹和 Region 代价矩阵执行
+Hungarian 全局分配。代价是归一化 RF 中心距离，超过 15 kHz 的组合为 `Inf`。
+`trackerGNN` 需要额外构造运动状态和滤波器，而当前载波在 RF 轴上近似静止，因此
+暂不增加这层复杂度。
+
+Tracker 明确保留跨 feed 状态：未确认轨迹最多空档 2 ms，累计检测 2 ms 后确认，
+已确认轨迹最多 coasting 80 ms 以桥接 DMR TDMA。真实 `3.bvsp` 将 53568 个逐帧
+Region 收敛为 15 条合格 Track，完整流水线约 15.6 秒。合成测试确认 TDMA 空档、
+超时新建、毛刺拒绝、EOF 关闭和不同 Chunk 切分结果一致。
+
+### 3.9 BVSP 输入
 
 BVSP 的 112 字节头、字段偏移和 CI16 payload 是项目特定格式。当前 `fopen`、`fseek`
 和 `fread` 已经是 MATLAB 标准库函数。
@@ -204,7 +236,7 @@ BVSP 的 112 字节头、字段偏移和 CI16 payload 是项目特定格式。�
 采用建议：**保留自定义薄解析层**。没有必要为使用 `memmapfile` 或 datastore 而增加
 复杂度；只有基准测试证明文件读取成为瓶颈时再比较。
 
-### 3.8 测试
+### 3.10 测试
 
 当前 `+tests/run...Smoke.m` 使用普通 `assert` 和手工 `runAll`。
 
@@ -238,7 +270,7 @@ BVSP 的 112 字节头、字段偏移和 CI16 payload 是项目特定格式。�
 | 重采样 | `resample`、`dsp.FIRRateConverter` | 有理数比例、边界和群时延 |
 | PFB | `dsp.Channelizer` | bin 顺序、过采样率、混叠、原型滤波器和延迟 |
 | 滤波器设计 | `designfilt`、`kaiserord`、`fvtool` | 通带纹波、阻带衰减、阶数和量化 |
-| CandidateTracker | `trackerGNN`、`trackerJPDA` | 是否适合频率—时间区域，而非空间目标 |
+| CandidateTracker 进阶对照 | `trackerGNN`、`trackerJPDA` | 是否比当前一维全局分配更适合频率—时间区域 |
 
 每个模块先建立官方基线，再决定是否需要项目自己的轻量实现。
 
@@ -290,10 +322,12 @@ Parallel Computing Toolbox 提供：
 ## 6. 建议执行顺序
 
 1. 已完成 `hann`、`spectrogram` 主路径和 `periodogram` 对照；
-2. 已取消稀疏 Frame，默认改为 50% 重叠连续覆盖；
+2. 已取消稀疏 Frame，实测 50%/20%/10% 后默认采用 20% 重叠；
 3. 已确认连续 Coarse STFT 的图像效果；
-4. 已完成 NoiseModel 的批量 `movmedian`、`pow2db` 和状态字段改造；
+4. NoiseModel 独立模块已完成，当前从预览主路径旁路；
 5. 把 Smoke 测试逐步迁移到 `matlab.unittest`；
-6. 已接入 `phased.CFARDetector` 一维 CA-CFAR 基线和第四张门限余量图；
-7. 当前只确认 CFAR 参数，不开始 Region；
-8. 只有官方实现不能满足已确认需求时，才新增自研算法。
+6. 已接入 `phased.CFARDetector` 一维 CA-CFAR 基线和第二张门限余量图；
+7. 已接入频率向 `imclose` 和逐帧 `bwconncomp` Region 基线；
+8. 已接入 `assignDetectionsToTracks` 和 TDMA coasting Tracker 基线；
+9. 当前只确认 Tracker 图，不开始局部确认或 DDC；
+10. 只有官方实现不能满足已确认需求时，才新增自研算法。
