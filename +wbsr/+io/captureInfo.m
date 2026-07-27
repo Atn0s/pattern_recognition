@@ -1,54 +1,86 @@
 function capture = captureInfo(sourcePath, ioConfig)
-%CAPTUREINFO 读取 BVSP 文件头并形成一次录制的描述信息。
+%CAPTUREINFO 读取宽带 IQ 文件头并形成一次录制的描述信息。
 %
-% sourcePath 指向完整的 BVSP 文件。capture 只保存元数据和文件范围，不把 IQ 数据载入内存。
+% sourcePath 指向完整的 BVSP 或 CH9364 采集文件。capture 只保存元数据
+% 和文件范围，不把 IQ 数据载入内存。
 
 sourcePath = char(sourcePath);
 
 [~, fileName, extension] = fileparts(sourcePath);
-if ~strcmpi(extension, '.bvsp')
-    error('wbsr:io:captureInfo:UnsupportedFormat', 'Only BVSP files are supported for now.');
-end
+if strcmpi(extension, '.bvsp')
+    fileHeader = readInterleavedIqHeader(sourcePath);
+    sourceFormat = 'bvsp-usrp-ci16';
+    sampleFormat = 'ci16-le';
 
-bvspHeader = readBvspHeader(sourcePath);
+    % BVSP 的 CI16 使用完整有符号 16-bit 码值，缩放属于文件格式契约，
+    % 不允许运行配置改变同一文件的幅度和后续 dBFS 参考。
+    iqScale = 32768;
+elseif strcmpi(extension, '.dat')
+    validateCh9364Preamble(sourcePath);
+    fileHeader = readInterleavedIqHeader(sourcePath);
+    fileHeader.device = 'AD9364';
+    fileHeader.gainDb = NaN;
+    sourceFormat = 'ch9364-capture-ci12';
+    sampleFormat = 'ci12-lsb-in-u16-le';
+
+    % CH9364 文件的每个 16-bit 容器只有低 12 bit 是二补码采样值。
+    % 以 2048 为满量程形成与 CI16/32768 相同范围的 complex single IQ。
+    iqScale = 2048;
+else
+    error('wbsr:io:captureInfo:UnsupportedFormat', 'Only BVSP and CH9364 binary DAT files are supported.');
+end
 
 % SDR 参数可能由运行环境提供。配置中的非空值优先于文件头。
 if ~isempty(ioConfig.sampleRateHz)
-    bvspHeader.sampleRateHz = ioConfig.sampleRateHz;
+    fileHeader.sampleRateHz = ioConfig.sampleRateHz;
 end
 if ~isempty(ioConfig.centerFrequencyHz)
-    bvspHeader.centerFrequencyHz = ioConfig.centerFrequencyHz;
+    fileHeader.centerFrequencyHz = ioConfig.centerFrequencyHz;
 end
 if ~isempty(ioConfig.analogBandwidthHz)
-    bvspHeader.analogBandwidthHz = ioConfig.analogBandwidthHz;
+    fileHeader.analogBandwidthHz = ioConfig.analogBandwidthHz;
 end
 
 % 文件定位和格式字段供 FileSource 使用。
-capture.captureId = sprintf('%s-%u', fileName, bvspHeader.sampleCount);
+capture.captureId = sprintf('%s-%u', fileName, fileHeader.sampleCount);
 capture.sourcePath = sourcePath;
-capture.sourceFormat = 'bvsp-usrp-ci16';
-capture.sampleFormat = 'ci16-le';
+capture.sourceFormat = sourceFormat;
+capture.sampleFormat = sampleFormat;
 capture.byteOrder = 'ieee-le';
 capture.headerBytes = 112;
-capture.iqScale = ioConfig.iqScale;
+capture.iqScale = iqScale;
 
 % 这些值定义 IQ 的时间轴和绝对 RF 频率轴。
-capture.sampleRateHz = double(bvspHeader.sampleRateHz);
-capture.centerFrequencyHz = double(bvspHeader.centerFrequencyHz);
-capture.analogBandwidthHz = double(bvspHeader.analogBandwidthHz);
-capture.sampleCount = bvspHeader.sampleCount;
-capture.durationSec = double(bvspHeader.sampleCount) / bvspHeader.sampleRateHz;
+capture.sampleRateHz = double(fileHeader.sampleRateHz);
+capture.centerFrequencyHz = double(fileHeader.centerFrequencyHz);
+capture.analogBandwidthHz = double(fileHeader.analogBandwidthHz);
+capture.sampleCount = fileHeader.sampleCount;
+capture.durationSec = double(fileHeader.sampleCount) / fileHeader.sampleRateHz;
 
 % 以下字段只用于追溯录制来源，不参与当前频谱算法。
-capture.device = bvspHeader.device;
-capture.gainDb = double(bvspHeader.gainDb);
-capture.fileBytes = bvspHeader.fileBytes;
-capture.declaredFileBytes = bvspHeader.declaredFileBytes;
-capture.fileIndex = bvspHeader.fileIndex;
+capture.device = fileHeader.device;
+capture.gainDb = double(fileHeader.gainDb);
+capture.fileBytes = fileHeader.fileBytes;
+capture.declaredFileBytes = fileHeader.declaredFileBytes;
+capture.fileIndex = fileHeader.fileIndex;
 end
 
-function header = readBvspHeader(sourcePath)
-% BVSP 文件头固定为 112 字节；后续 payload 每 4 字节表示一个 CI16 IQ。
+function validateCh9364Preamble(sourcePath)
+% CH9364 二进制 DAT 使用已观察到的 UP/版本 10/112 字节头前缀。
+% 文本 DAT 也使用相同扩展名，必须在解析长度字段前先明确拒绝。
+expectedPreamble = uint8([85; 80; 10; 0; 112; 0]);
+
+fileId = fopen(sourcePath, 'rb', 'ieee-le');
+actualPreamble = fread(fileId, numel(expectedPreamble), '*uint8');
+fclose(fileId);
+
+if ~isequal(actualPreamble, expectedPreamble)
+    error('wbsr:io:captureInfo:UnsupportedDatFormat', 'DAT input is not a supported CH9364 binary capture.');
+end
+end
+
+function header = readInterleavedIqHeader(sourcePath)
+% 两种已支持文件都使用 112 字节头，后续每 4 字节表示一个复数 IQ sample。
 headerBytes = 112;
 
 fileId = fopen(sourcePath, 'rb', 'ieee-le');
@@ -59,7 +91,7 @@ fileBytes = ftell(fileId);
 % 所以这里必须阻止一种可能静默完成的格式错误。
 if fileBytes < headerBytes
     fclose(fileId);
-    error('wbsr:io:captureInfo:BvspTooShort', 'BVSP file is shorter than its 112-byte header.');
+    error('wbsr:io:captureInfo:CaptureTooShort', 'IQ capture is shorter than its 112-byte header.');
 end
 
 declaredFileBytes = uint64(readScalarAtByteOffset(fileId, 8, 'uint64=>double'));
@@ -80,12 +112,12 @@ fclose(fileId);
 
 % 文件头与真实长度不一致时，继续读取会让样点范围和时间轴失真。
 if declaredFileBytes ~= 0 && declaredFileBytes ~= uint64(fileBytes)
-    error('wbsr:io:captureInfo:BvspSizeMismatch', 'The file size does not match the BVSP header.');
+    error('wbsr:io:captureInfo:DeclaredFileSizeMismatch', 'The file size does not match the IQ capture header.');
 end
 
 payloadBytes = fileBytes - headerBytes;
 if mod(payloadBytes, 4) ~= 0
-    error('wbsr:io:captureInfo:PayloadAlignment', 'BVSP payload does not contain complete CI16 I/Q pairs.');
+    error('wbsr:io:captureInfo:PayloadAlignment', 'The payload does not contain complete I/Q sample pairs.');
 end
 
 header.declaredFileBytes = declaredFileBytes;
@@ -100,7 +132,7 @@ header.sampleCount = uint64(payloadBytes / 4);
 end
 
 function scalarValue = readScalarAtByteOffset(fileId, byteOffset, valueType)
-% byteOffset 从文件第一个字节开始按 0 计数，与 BVSP 格式定义一致。
+% byteOffset 从文件第一个字节开始按 0 计数，与两种 112 字节头一致。
 fseek(fileId, byteOffset, 'bof');
 scalarValue = fread(fileId, 1, valueType);
 end

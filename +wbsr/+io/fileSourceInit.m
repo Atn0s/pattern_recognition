@@ -13,11 +13,13 @@ chunkSampleCount = round(capture.sampleRateHz * ioConfig.chunkDurationSec);
 fileId = fopen(capture.sourcePath, 'rb', capture.byteOrder);
 if fseek(fileId, capture.headerBytes, 'bof') ~= 0
     fclose(fileId);
-    error('wbsr:io:fileSourceInit:HeaderSeek', 'Cannot seek past the BVSP header.');
+    error('wbsr:io:fileSourceInit:HeaderSeek', 'Cannot seek past the IQ capture header.');
 end
 
-% FileSource 只保留读取下一块 IQ 必需的状态，射频参数仍由 capture 持有。
+% sampleFormat 决定 16-bit 容器是标准 CI16，还是需要对低 12 bit 做
+% 符号扩展的 CH9364 数据；iqScale 则把两者映射到相同满量程。
 source.fileId = fileId;
+source.sampleFormat = capture.sampleFormat;
 source.iqScale = capture.iqScale;
 source.chunkSampleCount = double(chunkSampleCount);
 source.sourceSampleCount = min(capture.sampleCount, sourceSampleCount);

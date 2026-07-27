@@ -1,9 +1,17 @@
 # WBSR MATLAB prototype
 
-当前主流程实现了五个可观察步骤：
+仓库现在保留两条互不影响的入口。
+
+精密时频链路：
 
 ```text
-增量读取 BVSP -> 粗 STFT -> 一维 CFAR -> 逐帧 Region -> CandidateTracker
+增量读取 BVSP/CH9364 -> 粗 STFT -> 一维 CFAR -> 逐帧 Region -> CandidateTracker
+```
+
+快速频率优先链路：
+
+```text
+整段 Welch PSD -> 频率候选 -> Direct DDC -> 轻量制式识别 -> DSD 输入流
 ```
 
 MATLAB 会弹出两个窗口：主窗口显示原始功率、CFAR 门限余量和逐帧 Region；
@@ -27,7 +35,29 @@ startup;
 run('examples/preview_bvsp.m');
 ```
 
-或直接调用：
+快速链路使用独立入口，不会改变上述预览：
+
+```matlab
+run('examples/preview_psd_ddc.m');
+```
+
+采集软件自动生成的二进制 `ch9364Capture.dat` 也可以直接传给两个 pipeline
+入口。Reader 会对每个 16-bit 容器的低 12 bit 做符号扩展并按 2048 缩放；
+普通 BVSP CI16 仍按 32768 缩放。采集 GUI 手动保存的十进制文本 `.dat`
+不属于该输入格式。
+
+它依次弹出整段平均 PSD、一个详细候选的窄带时频图以及“全部候选×全部制式”
+证据矩阵。所有超过 PSD 门限并满足最小频率间隔的候选都会进入 DDC 和识别；
+功率排名只用于显示顺序，不再限制处理范围。
+当前轻量探针支持 DMR、P25 Phase 1、dPMR、NXDN96 和 TETRA DMO，只恢复确认
+制式所需的调制、同步字和帧周期证据，不解 PDU。
+
+确认后的四种 4FSK 制式输出 48 kHz 单声道 int16 鉴频流。快速入口会自动写入
+`artifacts/dsd/`，按制式启动仓库根目录的 DSD-Neo AppImage，并保存输入 WAV、
+解码语音和控制台日志。TETRA DMO 输出 72 kS/s complex single IQ，明确标记为
+不能直接进入该 PCM 适配器。
+
+精密链路也可以直接调用：
 
 ```matlab
 cfg = wbsr.defaultConfig();
@@ -50,6 +80,9 @@ cfg = wbsr.defaultConfig();
 
 第一部分的逐步实现顺序、阶段 Gate 和变更回归检查表见
 [宽带潜在信号发现、确认与提取落地流程](docs/implementation/第一部分_宽带潜在信号发现确认与提取落地流程.md)。
+
+当前快速链路的实际入口、输出和实测结果见
+[快速 PSD 与选择性信道化链路](docs/implementation/快速PSD与选择性信道化链路.md)。
 
 预研阶段默认优先使用已安装的 MathWorks 官方工具箱。当前代码可替代位置、参考实现
 和 Parallel Computing Toolbox 使用边界见

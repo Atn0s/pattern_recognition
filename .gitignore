@@ -8,6 +8,7 @@
 /docs/development/
 /artifacts/
 /logs/
+/dsd-neo.AppImage
 *.log
 *.tmp
 *.bak

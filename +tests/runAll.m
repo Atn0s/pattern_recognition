@@ -8,5 +8,12 @@ results.coarseCfarSmoke = tests.runCoarseCfarSmoke();
 results.coarseRegionSmoke = tests.runCoarseRegionSmoke();
 results.coarseTrackerSmoke = tests.runCoarseTrackerSmoke();
 results.previewSmoke = tests.runPreviewSmoke();
-fprintf('WBSR tests passed: official STFT, standalone NoiseModel, CFAR, Region, Tracker, and Chunk invariance\n');
+results.ch9364CaptureSourceSmoke = tests.runCh9364CaptureSourceSmoke();
+results.wholeFilePsdSmoke = tests.runWholeFilePsdSmoke();
+results.directDdcSmoke = tests.runDirectDdcSmoke();
+results.psdDdcPreviewSmoke = tests.runPsdDdcPreviewSmoke();
+results.lightweightRecognitionSmoke = tests.runLightweightRecognitionSmoke();
+results.multiCandidateRecognitionSmoke = tests.runMultiCandidateRecognitionSmoke();
+results.dsdInputWavSmoke = tests.runDsdInputWavSmoke();
+fprintf('WBSR tests passed: precise discovery, PSD/DDC, recognition, and DSD WAV contract\n');
 end
