@@ -1,9 +1,9 @@
 function capture = captureInfo(sourcePath, ioConfig)
 %CAPTUREINFO 读取宽带 IQ 文件头并形成一次录制的描述信息。
 %
-% sourcePath 指向完整的BVSP或CH9364采集文件。capture只保存元数据
-% 和文件范围，不把IQ数据载入内存。CH9364既支持带头二进制文件，也
-% 支持capture.m手动保存的无头十进制文本。
+% sourcePath 指向完整的BVSP、CH9364或RAWIQ采集文件。capture只保存
+% 元数据和文件范围，不把IQ数据载入内存。无头RAWIQ从同名JSON清单
+% 恢复采样率、中心频率和复数sample数。
 
 sourcePath = char(sourcePath);
 
@@ -16,6 +16,15 @@ if strcmpi(extension, '.bvsp')
 
     % BVSP 的 CI16 使用完整有符号 16-bit 码值，缩放属于文件格式契约，
     % 不允许运行配置改变同一文件的幅度和后续 dBFS 参考。
+    iqScale = 32768;
+elseif strcmpi(extension, '.rawiq')
+    fileHeader = readRawIqMetadata(sourcePath);
+    sourceFormat = 'rawiq-ci16';
+    sampleFormat = 'ci16-le';
+    headerBytes = 0;
+
+    % RAWIQ清单明确声明完整有符号16-bit I/Q，使用与BVSP相同的
+    % 满量程，避免合成样本与真实CI16输入具有不同dBFS参考。
     iqScale = 32768;
 elseif strcmpi(extension, '.dat')
     if hasCh9364BinaryPreamble(sourcePath)
@@ -36,7 +45,7 @@ elseif strcmpi(extension, '.dat')
     % 转成有符号十进制值。两者都以2048为满量程。
     iqScale = 2048;
 else
-    error('wbsr:io:captureInfo:UnsupportedFormat', 'Only BVSP and CH9364 DAT files are supported.');
+    error('wbsr:io:captureInfo:UnsupportedFormat', 'Only BVSP, RAWIQ with a JSON manifest, and CH9364 DAT files are supported.');
 end
 
 % SDR 参数可能由运行环境提供。配置中的非空值优先于文件头。
@@ -72,6 +81,43 @@ capture.gainDb = double(fileHeader.gainDb);
 capture.fileBytes = fileHeader.fileBytes;
 capture.declaredFileBytes = fileHeader.declaredFileBytes;
 capture.fileIndex = fileHeader.fileIndex;
+end
+
+function header = readRawIqMetadata(sourcePath)
+% 无头RAWIQ的同名JSON清单定义格式和RF坐标，文件长度仍以真实payload为准。
+manifest = jsondecode(fileread([sourcePath, '.json']));
+if ~strcmp(manifest.format, 'ci16_le_interleaved_iq')
+    error('wbsr:io:captureInfo:UnsupportedRawIqFormat', 'RAWIQ manifest format must be ci16_le_interleaved_iq.');
+end
+
+fileListing = dir(sourcePath);
+fileBytes = uint64(fileListing.bytes);
+if mod(fileBytes, uint64(4)) ~= 0
+    error('wbsr:io:captureInfo:RawIqPayloadAlignment', 'RAWIQ payload does not contain complete CI16 I/Q sample pairs.');
+end
+
+sampleCount = idivide(fileBytes, uint64(4));
+if double(sampleCount) ~= double(manifest.sampleCount)
+    error('wbsr:io:captureInfo:RawIqSampleCountMismatch', 'RAWIQ file size does not match manifest sampleCount.');
+end
+
+% 合成RAWIQ没有模拟前端；清单未提供模拟带宽时，用数字采样带宽定义
+% 默认有效RF范围，调用方仍可通过ioConfig显式覆盖。
+if isfield(manifest, 'analogBandwidthHz')
+    analogBandwidthHz = manifest.analogBandwidthHz;
+else
+    analogBandwidthHz = manifest.sampleRateHz;
+end
+
+header.declaredFileBytes = fileBytes;
+header.fileIndex = uint32(0);
+header.device = 'RAWIQ';
+header.fileBytes = fileBytes;
+header.sampleRateHz = manifest.sampleRateHz;
+header.analogBandwidthHz = analogBandwidthHz;
+header.centerFrequencyHz = manifest.centerFrequencyHz;
+header.gainDb = NaN;
+header.sampleCount = sampleCount;
 end
 
 function isBinary = hasCh9364BinaryPreamble(sourcePath)

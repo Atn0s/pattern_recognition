@@ -5,7 +5,7 @@
 精密时频链路：
 
 ```text
-增量读取 BVSP/CH9364 -> 粗 STFT -> 一维 CFAR -> 逐帧 Region -> CandidateTracker
+增量读取 BVSP/CH9364/RAWIQ -> 粗 STFT -> 一维 CFAR -> 逐帧 Region -> CandidateTracker
 ```
 
 快速频率优先链路：
@@ -54,6 +54,10 @@ run('examples/preview_psd_ddc.m');
 `Ch9364_...dat` 都可以直接传给两个 pipeline 入口。文本文件必须保留原文件名，
 因为采样率、中心频率、模拟带宽和样点数都由文件名恢复。两种 CH9364 输入
 均按 2048 缩放；普通 BVSP CI16 仍按 32768 缩放。
+
+无头 CI16 `.rawiq` 也可以直接传给两个入口，但必须同时保留同名
+`.rawiq.json` 清单。清单声明 `ci16_le_interleaved_iq`、采样率、中心频率和
+复数 sample 数；未声明模拟带宽时默认使用数字采样带宽。
 
 它依次弹出整段平均PSD、一个详细候选的窄带时频图以及全部候选的识别结果表。
 所有超过PSD门限并满足最小频率间隔的候选都会进入DDC和协议识别；功率排名

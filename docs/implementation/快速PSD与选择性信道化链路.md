@@ -49,6 +49,9 @@ run('examples/preview_psd_ddc.m');
 每次采集结束后直接重新运行即可。入口先从112字节文件头读取采样率、中心频率、
 模拟带宽和样点数，再按Chunk顺序执行两遍处理；不要在采集仍写文件时启动分析。
 
+入口也接受无头CI16 `.rawiq`，其采样率、中心频率和复数sample数从同名
+`.rawiq.json`清单恢复；原始文件和清单必须一起保留。
+
 入口使用库默认的20 dB搜索门限，所有过门限并满足最小频率间隔的候选
 都会进入DDC和五制式识别，不再使用只保留最强信号的60 dB临时覆盖。
 
@@ -138,6 +141,24 @@ artifacts/dsd/run_20260728_153006_499/
 ```text
 artifacts/dsd/run_20260728_153322_290/
 ```
+
+## RAWIQ五载波回归
+
+输入`matlab_docs/signal_data/synthesized_5sync_2.5MHz.rawiq`为2.5 MS/s、
+6.48秒的无头CI16合成文件。同名JSON给出五路制式和相对频偏；本次保持默认
+30 kHz零中频保护，因此位于0 Hz的dPMR不进入候选，留待后续单独处理。
+
+默认20 dB搜索门限得到4个候选并全部确认：
+
+```text
+-800.022 kHz  DMR         Data Sync + Slot Type，DSD ready
+-399.642 kHz  P25_PHASE1  Frame Sync + NID，DSD ready
++400.147 kHz  NXDN96      protected channel CRC + tail，DSD ready
++800.265 kHz  TETRA_DMO   DSB + SCH/S，不生成DSD输入
+```
+
+完整PSD、四路Direct DDC和五制式验证耗时21.258秒。该结果验证RAWIQ输入
+到协议确认的闭环，不把零中频dPMR或DSD-Neo外部解码计入本次Gate。
 
 ## P25 合成回归
 

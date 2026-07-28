@@ -9,6 +9,7 @@ results.coarseRegionSmoke = tests.runCoarseRegionSmoke();
 results.coarseTrackerSmoke = tests.runCoarseTrackerSmoke();
 results.previewSmoke = tests.runPreviewSmoke();
 results.ch9364CaptureSourceSmoke = tests.runCh9364CaptureSourceSmoke();
+results.rawIqSourceSmoke = tests.runRawIqSourceSmoke();
 results.wholeFilePsdSmoke = tests.runWholeFilePsdSmoke();
 results.directDdcSmoke = tests.runDirectDdcSmoke();
 results.psdDdcPreviewSmoke = tests.runPsdDdcPreviewSmoke();
