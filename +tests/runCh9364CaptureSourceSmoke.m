@@ -1,8 +1,9 @@
 function result = runCh9364CaptureSourceSmoke()
-%RUNCH9364CAPTURESOURCESMOKE 验证 CH9364 低 12 bit IQ 的增量读取和缩放。
+%RUNCH9364CAPTURESOURCESMOKE 验证CH9364二进制和文本IQ的增量读取。
 %
 % 合成文件故意为每个 16-bit 容器加入不同高 4 bit，确保 Reader 不会
-% 把这些位误当作 int16 符号位。两种 Chunk 大小必须输出完全相同的 IQ。
+% 把这些位误当作int16符号位。capture.m文本文件和不同Chunk大小必须
+% 输出完全相同的IQ。
 
 sampleRateHz = 1e6;
 centerFrequencyHz = 2459.5e6;
@@ -19,10 +20,17 @@ canonicalBvspPath = [tempname, '.bvsp'];
 deleteCanonicalBvspWhenDone = onCleanup(@() delete(canonicalBvspPath));
 writeCanonicalBvsp(canonicalBvspPath, iCodes, qCodes, sampleRateHz, centerFrequencyHz, analogBandwidthHz);
 
+textDirectory = tempname;
+mkdir(textDirectory);
+deleteTextDirectoryWhenDone = onCleanup(@() rmdir(textDirectory, 's'));
+textSourcePath = fullfile(textDirectory, 'Ch9364_20260728T105230_F2459.5Mhz_B800000Hz_R1000000HZ_L7.dat');
+writeCh9364TextCapture(textSourcePath, iCodes, qCodes);
+
 cfg = wbsr.defaultConfig();
 assert(~isfield(cfg.io, 'iqScale'));
 capture = wbsr.io.captureInfo(sourcePath, cfg.io);
 canonicalCapture = wbsr.io.captureInfo(canonicalBvspPath, cfg.io);
+textCapture = wbsr.io.captureInfo(textSourcePath, cfg.io);
 
 assert(strcmp(capture.sourceFormat, 'ch9364-capture-ci12'));
 assert(strcmp(capture.sampleFormat, 'ci12-lsb-in-u16-le'));
@@ -38,17 +46,27 @@ assert(strcmp(capture.device, 'AD9364'));
 assert(isnan(capture.gainDb));
 assert(strcmp(canonicalCapture.sampleFormat, 'ci16-le'));
 assert(canonicalCapture.iqScale == 32768);
-assertTextDatRejected(cfg.io);
+assert(strcmp(textCapture.sourceFormat, 'ch9364-capture-ci12-text'));
+assert(strcmp(textCapture.sampleFormat, 'ci12-signed-text'));
+assert(textCapture.headerBytes == 0);
+assert(textCapture.iqScale == 2048);
+assert(textCapture.sampleRateHz == sampleRateHz);
+assert(textCapture.centerFrequencyHz == centerFrequencyHz);
+assert(textCapture.analogBandwidthHz == analogBandwidthHz);
+assert(textCapture.sampleCount == uint64(numel(expectedIq)));
+assertUnsupportedTextDatRejected(cfg.io);
 
 referenceIq = readWholeCapture(capture, cfg.io, 3e-6);
 alternateChunkIq = readWholeCapture(capture, cfg.io, 4e-6);
 canonicalIq = readWholeCapture(canonicalCapture, cfg.io, 3e-6);
+textIq = readWholeCapture(textCapture, cfg.io, 3e-6);
 
 assert(isa(referenceIq, 'single'));
 assert(iscolumn(referenceIq));
 assert(isequal(referenceIq, expectedIq));
 assert(isequal(referenceIq, alternateChunkIq));
 assert(isequal(referenceIq, canonicalIq));
+assert(isequal(referenceIq, textIq));
 
 result.passed = true;
 result.sampleCount = capture.sampleCount;
@@ -57,9 +75,8 @@ result.alternateChunkSampleCount = 4;
 result.iqScale = capture.iqScale;
 end
 
-function assertTextDatRejected(ioConfig)
-% 采集软件的手动保存文件也是 .dat，但它是十进制文本，不能静默按 IQ
-% 二进制头解释。
+function assertUnsupportedTextDatRejected(ioConfig)
+% 无头文本只有保留capture.m文件名时才能恢复RF参数和复数sample数。
 textDatPath = [tempname, '.dat'];
 deleteTextDatWhenDone = onCleanup(@() delete(textDatPath));
 fileId = fopen(textDatPath, 'wt');
@@ -73,6 +90,16 @@ catch exception
     wasRejected = strcmp(exception.identifier, 'wbsr:io:captureInfo:UnsupportedDatFormat');
 end
 assert(wasRejected);
+end
+
+function writeCh9364TextCapture(sourcePath, iCodes, qCodes)
+% capture.m按I、Q交织顺序写有符号十进制值，文件本身没有头。
+interleavedCodes = zeros(2 * numel(iCodes), 1);
+interleavedCodes(1:2:end) = iCodes;
+interleavedCodes(2:2:end) = qCodes;
+fileId = fopen(sourcePath, 'wt');
+closeFileWhenDone = onCleanup(@() fclose(fileId));
+fprintf(fileId, '%d ', interleavedCodes);
 end
 
 function writeCh9364Capture(sourcePath, iCodes, qCodes, sampleRateHz, centerFrequencyHz, analogBandwidthHz)

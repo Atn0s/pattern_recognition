@@ -1,8 +1,8 @@
 function [frequencySearch, channelizedSignals, identifications, dsdStreams, report] = previewPsdRecognitionFile(sourcePath, cfg)
-%PREVIEWPSDRECOGNITIONFILE 识别所有过 PSD 门限候选并生成各自的 DSD 流。
+%PREVIEWPSDRECOGNITIONFILE 提取所有 PSD 候选并形成当前可用的信道结果。
 %
 % channelizedSignals、identifications 和 dsdStreams 按候选功率排名逐项
-% 对应。功率排名只决定显示顺序，不再限制实际处理范围。
+% 对应。五种制式都进入协议验证；TETRA确认后不生成DSD输入流。
 
 if nargin < 2
     cfg = wbsr.defaultConfig();
@@ -12,16 +12,16 @@ totalTimer = tic;
 [capture, processedSourceSampleCount, frequencySearch, searchReport] = wbsr.pipeline.searchPsdCandidatesFile(sourcePath, cfg);
 [channelizedSignals, extractionReport] = wbsr.extraction.extractPsdCandidatesFile(capture, processedSourceSampleCount, frequencySearch.candidates, cfg);
 
-recognitionTimer = tic;
+inspectionTimer = tic;
 candidateCount = numel(channelizedSignals);
 identificationCells = cell(candidateCount, 1);
-recognitionElapsedSecByCandidate = zeros(candidateCount, 1);
+channelInspectionElapsedSecByCandidate = zeros(candidateCount, 1);
 for candidateIndex = 1:candidateCount
     candidateTimer = tic;
     identificationCells{candidateIndex} = wbsr.recognition.identifyChannelizedSignal(channelizedSignals(candidateIndex), cfg.recognition);
-    recognitionElapsedSecByCandidate(candidateIndex) = toc(candidateTimer);
+    channelInspectionElapsedSecByCandidate(candidateIndex) = toc(candidateTimer);
 end
-recognitionElapsedSec = toc(recognitionTimer);
+channelInspectionElapsedSec = toc(inspectionTimer);
 
 streamTimer = tic;
 dsdStreamCells = cell(candidateCount, 1);
@@ -58,11 +58,13 @@ if candidateCount > 0
     confirmedCandidateRanks = [identifications(confirmedMask).candidateRank].';
     identifiedStandards = {identifications.standard}.';
     dsdStreamReadyMask = [dsdStreams.ready].';
+    recognitionImplementedMask = [identifications.recognitionImplemented].';
 else
     confirmedMask = false(0, 1);
     confirmedCandidateRanks = zeros(0, 1);
     identifiedStandards = cell(0, 1);
     dsdStreamReadyMask = false(0, 1);
+    recognitionImplementedMask = false(0, 1);
 end
 
 report.capture = capture;
@@ -80,13 +82,14 @@ report.selectedCandidateRank = frequencySearch.selectedCandidateRank;
 report.psdElapsedSec = searchReport.psdElapsedSec;
 report.ddc = extractionReport;
 report.ddcElapsedSec = extractionReport.elapsedSec;
-report.recognitionElapsedSecByCandidate = recognitionElapsedSecByCandidate;
-report.recognitionElapsedSec = recognitionElapsedSec;
+report.channelInspectionElapsedSecByCandidate = channelInspectionElapsedSecByCandidate;
+report.channelInspectionElapsedSec = channelInspectionElapsedSec;
 report.dsdStreamElapsedSecByCandidate = dsdStreamElapsedSecByCandidate;
 report.dsdStreamElapsedSec = dsdStreamElapsedSec;
 report.confirmedCandidateCount = nnz(confirmedMask);
 report.confirmedCandidateRanks = confirmedCandidateRanks;
 report.identifiedStandards = identifiedStandards;
+report.recognitionImplementedMask = recognitionImplementedMask;
 report.dsdStreamReadyMask = dsdStreamReadyMask;
 report.elapsedSec = toc(totalTimer);
 report.figureWasDisplayed = cfg.display.showFigure;

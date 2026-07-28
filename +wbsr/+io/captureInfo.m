@@ -1,8 +1,9 @@
 function capture = captureInfo(sourcePath, ioConfig)
 %CAPTUREINFO 读取宽带 IQ 文件头并形成一次录制的描述信息。
 %
-% sourcePath 指向完整的 BVSP 或 CH9364 采集文件。capture 只保存元数据
-% 和文件范围，不把 IQ 数据载入内存。
+% sourcePath 指向完整的BVSP或CH9364采集文件。capture只保存元数据
+% 和文件范围，不把IQ数据载入内存。CH9364既支持带头二进制文件，也
+% 支持capture.m手动保存的无头十进制文本。
 
 sourcePath = char(sourcePath);
 
@@ -11,23 +12,31 @@ if strcmpi(extension, '.bvsp')
     fileHeader = readInterleavedIqHeader(sourcePath);
     sourceFormat = 'bvsp-usrp-ci16';
     sampleFormat = 'ci16-le';
+    headerBytes = 112;
 
     % BVSP 的 CI16 使用完整有符号 16-bit 码值，缩放属于文件格式契约，
     % 不允许运行配置改变同一文件的幅度和后续 dBFS 参考。
     iqScale = 32768;
 elseif strcmpi(extension, '.dat')
-    validateCh9364Preamble(sourcePath);
-    fileHeader = readInterleavedIqHeader(sourcePath);
+    if hasCh9364BinaryPreamble(sourcePath)
+        fileHeader = readInterleavedIqHeader(sourcePath);
+        sourceFormat = 'ch9364-capture-ci12';
+        sampleFormat = 'ci12-lsb-in-u16-le';
+        headerBytes = 112;
+    else
+        fileHeader = readCh9364TextMetadata(sourcePath, fileName);
+        sourceFormat = 'ch9364-capture-ci12-text';
+        sampleFormat = 'ci12-signed-text';
+        headerBytes = 0;
+    end
     fileHeader.device = 'AD9364';
     fileHeader.gainDb = NaN;
-    sourceFormat = 'ch9364-capture-ci12';
-    sampleFormat = 'ci12-lsb-in-u16-le';
 
-    % CH9364 文件的每个 16-bit 容器只有低 12 bit 是二补码采样值。
-    % 以 2048 为满量程形成与 CI16/32768 相同范围的 complex single IQ。
+    % 二进制文件在读取时对低12 bit符号扩展；文本文件已由capture.m
+    % 转成有符号十进制值。两者都以2048为满量程。
     iqScale = 2048;
 else
-    error('wbsr:io:captureInfo:UnsupportedFormat', 'Only BVSP and CH9364 binary DAT files are supported.');
+    error('wbsr:io:captureInfo:UnsupportedFormat', 'Only BVSP and CH9364 DAT files are supported.');
 end
 
 % SDR 参数可能由运行环境提供。配置中的非空值优先于文件头。
@@ -47,7 +56,7 @@ capture.sourcePath = sourcePath;
 capture.sourceFormat = sourceFormat;
 capture.sampleFormat = sampleFormat;
 capture.byteOrder = 'ieee-le';
-capture.headerBytes = 112;
+capture.headerBytes = headerBytes;
 capture.iqScale = iqScale;
 
 % 这些值定义 IQ 的时间轴和绝对 RF 频率轴。
@@ -65,18 +74,32 @@ capture.declaredFileBytes = fileHeader.declaredFileBytes;
 capture.fileIndex = fileHeader.fileIndex;
 end
 
-function validateCh9364Preamble(sourcePath)
-% CH9364 二进制 DAT 使用已观察到的 UP/版本 10/112 字节头前缀。
-% 文本 DAT 也使用相同扩展名，必须在解析长度字段前先明确拒绝。
+function isBinary = hasCh9364BinaryPreamble(sourcePath)
+% 二进制DAT和capture.m文本DAT扩展名相同，只能通过固定头前缀分流。
 expectedPreamble = uint8([85; 80; 10; 0; 112; 0]);
 
 fileId = fopen(sourcePath, 'rb', 'ieee-le');
 actualPreamble = fread(fileId, numel(expectedPreamble), '*uint8');
 fclose(fileId);
-
-if ~isequal(actualPreamble, expectedPreamble)
-    error('wbsr:io:captureInfo:UnsupportedDatFormat', 'DAT input is not a supported CH9364 binary capture.');
+isBinary = isequal(actualPreamble, expectedPreamble);
 end
+
+function header = readCh9364TextMetadata(sourcePath, fileName)
+% capture.m没有写文件头，RF参数和复数sample数只保存在文件名中。
+namePattern = '^Ch9364_\d{8}T\d{6}_F(?<centerMHz>\d+(?:\.\d+)?)Mhz_B(?<analogBandwidthHz>\d+)Hz_R(?<sampleRateHz>\d+)HZ_L(?<sampleCount>\d+)$';
+nameFields = regexp(fileName, namePattern, 'names', 'once');
+if isempty(nameFields)
+    error('wbsr:io:captureInfo:UnsupportedDatFormat', 'A headerless CH9364 text DAT must retain the filename written by capture.m.');
+end
+
+fileListing = dir(sourcePath);
+header.declaredFileBytes = uint64(0);
+header.fileIndex = uint32(0);
+header.fileBytes = uint64(fileListing.bytes);
+header.sampleRateHz = str2double(nameFields.sampleRateHz);
+header.analogBandwidthHz = str2double(nameFields.analogBandwidthHz);
+header.centerFrequencyHz = 1e6 * str2double(nameFields.centerMHz);
+header.sampleCount = uint64(str2double(nameFields.sampleCount));
 end
 
 function header = readInterleavedIqHeader(sourcePath)

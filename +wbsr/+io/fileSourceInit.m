@@ -16,8 +16,8 @@ if fseek(fileId, capture.headerBytes, 'bof') ~= 0
     error('wbsr:io:fileSourceInit:HeaderSeek', 'Cannot seek past the IQ capture header.');
 end
 
-% sampleFormat 决定 16-bit 容器是标准 CI16，还是需要对低 12 bit 做
-% 符号扩展的 CH9364 数据；iqScale 则把两者映射到相同满量程。
+% sampleFormat决定数据是CI16容器、低12 bit容器还是有符号十进制
+% 文本；iqScale把三者映射到相同满量程。
 source.fileId = fileId;
 source.sampleFormat = capture.sampleFormat;
 source.iqScale = capture.iqScale;

@@ -58,9 +58,66 @@ cfg.ddc.targetOutputSampleRateHz = 96e3;
 % 25 kHz 的目标信号，同时给粗频率误差留出余量。
 cfg.ddc.channelBandwidthHz = 40e3;
 
-% 轻量制式识别最多使用这么长的窄带 IQ。较长录制会先按 10 ms 功率
-% 选择能量最集中的连续片段，避免识别开销随文件时长无限增长。
-cfg.recognition.maximumAnalysisSec = 1.5;
+% DMR、P25 Phase 1和后续NXDN96共用一条4.8 ksymbol/s鉴频与定时
+% 恢复支路。截止频率9.5 kHz覆盖12.5 kHz信道中的4FSK主能量。
+cfg.recognition.fsk4800.frontendLowpassCutoffHz = 9.5e3;
+
+% 定时环输入用该最外层频偏归一化。1944 Hz来自当前DMR参考支路；
+% 恢复结果会重新换算为Hz，因此不要求各制式具有相同频偏。
+cfg.recognition.fsk4800.timingReferenceOuterDeviationHz = 1944;
+
+% 24-symbol同步模板与软符号窗口的归一化相关门限。它只建立DMR同步
+% 候选；最终确认还必须通过完整48 bit硬判决或Slot Type纠错。
+cfg.recognition.dmr.softSyncCorrelationThreshold = 0.85;
+
+% Voice Sync最多允许的48 bit硬判决误码数。该值是接收机工程门限，
+% 不是协议常量；BVSP强信号为0，当前0.5 s CH9364实录为3。
+cfg.recognition.dmr.maximumSyncBitErrors = 3;
+
+% P25 48 bit Frame Sync软相关只建立候选，NID校验通过后才确认制式。
+cfg.recognition.p25.softSyncCorrelationThreshold = 0.85;
+
+% P25同步硬判决允许的误码数是接收机工程门限，不是协议常量。
+cfg.recognition.p25.maximumSyncBitErrors = 3;
+
+% BCH(63,16,23)理论上可纠正11 bit；快速分类只接受NID及附加parity
+% 合计不超过5 bit，降低随机序列被强制纠正成合法NID的概率。
+cfg.recognition.p25.maximumNidBitErrors = 5;
+
+% dPMR使用2.4 ksymbol/s、最外层1050 Hz的4FSK。3.5 kHz低通覆盖
+% 6.25 kHz信道中的有效基带，同时尽量隔离相邻窄带信号。
+cfg.recognition.fsk2400.frontendLowpassCutoffHz = 3.5e3;
+cfg.recognition.fsk2400.timingReferenceOuterDeviationHz = 1050;
+
+% FS1/FS2/FS3/FS4软相关只产生候选；确认还必须通过对应CRC保护块。
+cfg.recognition.dpmr.softSyncCorrelationThreshold = 0.85;
+
+% dPMR同步硬判决允许的误码数是接收机工程门限。24 bit和48 bit
+% 同步统一先使用2 bit，后续取得真实dPMR样本后分别标定。
+cfg.recognition.dpmr.maximumSyncBitErrors = 2;
+
+% 每个shortened Hamming(12,8)块最多纠正1 bit。该总数门限进一步
+% 限制随机数据经过CRC碰撞后被确认的机会。
+cfg.recognition.dpmr.maximumCorrectedHammingBits = 4;
+
+% NXDN96使用20 bit FSW建立候选；LICH及当前功能信道的卷积码、CRC和
+% 尾bit全部通过后才确认。6.5 kHz同时是输出给DSD的鉴频低通带宽。
+cfg.recognition.nxdn.frontendLowpassCutoffHz = 6.5e3;
+cfg.recognition.nxdn.softSyncCorrelationThreshold = 0.90;
+cfg.recognition.nxdn.maximumSyncBitErrors = 1;
+
+% TETRA DMO前端重采样到72 kS/s，即18 ksymbol/s下每symbol 4 sample。
+% RRC参数来自空口成形；0.5 sample定时网格只用于离线快速同步搜索。
+cfg.recognition.tetra.rrcRollOff = 0.35;
+cfg.recognition.tetra.rrcSpanSymbols = 10;
+cfg.recognition.tetra.timingPhaseStepSamples = 0.5;
+
+% DSB的38 bit同步训练、12 bit P3、80 bit频率校正序列和2 bit尾字段
+% 只负责筛选候选；最终确认仍要求SCH/S完整协议校验通过。
+cfg.recognition.tetra.maximumSyncTrainingBitErrors = 4;
+cfg.recognition.tetra.maximumPreambleBitErrors = 2;
+cfg.recognition.tetra.maximumFrequencyBitErrors = 8;
+cfg.recognition.tetra.maximumTailBitErrors = 1;
 
 % DSD-Neo AppImage 位于仓库根目录。适配器通过无 FUSE 解包模式启动，
 % 因而不依赖当前失效的 /usr/local/bin/dsd-neo 软链接。

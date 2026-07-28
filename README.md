@@ -11,7 +11,7 @@
 快速频率优先链路：
 
 ```text
-整段 Welch PSD -> 频率候选 -> Direct DDC -> 轻量制式识别 -> DSD 输入流
+整段Welch PSD -> 频率候选 -> Direct DDC -> 五制式协议验证 -> DSD-Neo
 ```
 
 MATLAB 会弹出两个窗口：主窗口显示原始功率、CFAR 门限余量和逐帧 Region；
@@ -41,21 +41,29 @@ run('examples/preview_bvsp.m');
 run('examples/preview_psd_ddc.m');
 ```
 
-采集软件自动生成的二进制 `ch9364Capture.dat` 也可以直接传给两个 pipeline
-入口。Reader 会对每个 16-bit 容器的低 12 bit 做符号扩展并按 2048 缩放；
-普通 BVSP CI16 仍按 32768 缩放。采集 GUI 手动保存的十进制文本 `.dat`
-不属于该输入格式。
+该入口默认读取：
 
-它依次弹出整段平均 PSD、一个详细候选的窄带时频图以及“全部候选×全部制式”
-证据矩阵。所有超过 PSD 门限并满足最小频率间隔的候选都会进入 DDC 和识别；
-功率排名只用于显示顺序，不再限制处理范围。
-当前轻量探针支持 DMR、P25 Phase 1、dPMR、NXDN96 和 TETRA DMO，只恢复确认
-制式所需的调制、同步字和帧周期证据，不解 PDU。
+```text
+/home/lzkj/lzkj_workspace/capture/ch9364Capture.dat
+```
 
-确认后的四种 4FSK 制式输出 48 kHz 单声道 int16 鉴频流。快速入口会自动写入
-`artifacts/dsd/`，按制式启动仓库根目录的 DSD-Neo AppImage，并保存输入 WAV、
-解码语音和控制台日志。TETRA DMO 输出 72 kS/s complex single IQ，明确标记为
-不能直接进入该 PCM 适配器。
+因此每次采集正常结束后，可以直接重新运行入口，不需要复制或重命名文件。不要在
+采集程序仍在写入文件时启动分析，否则文件头声明的长度可能尚未与实际数据一致。
+
+采集软件自动生成的二进制 `ch9364Capture.dat` 和 GUI 手动保存的十进制
+`Ch9364_...dat` 都可以直接传给两个 pipeline 入口。文本文件必须保留原文件名，
+因为采样率、中心频率、模拟带宽和样点数都由文件名恢复。两种 CH9364 输入
+均按 2048 缩放；普通 BVSP CI16 仍按 32768 缩放。
+
+它依次弹出整段平均PSD、一个详细候选的窄带时频图以及全部候选的识别结果表。
+所有超过PSD门限并满足最小频率间隔的候选都会进入DDC和协议识别；功率排名
+只用于显示顺序，不限制处理范围。
+
+旧的调制家族门控、同步重复/帧周期评分和跨制式置信度分类器已经删除。DMR、
+P25 Phase 1和NXDN96共用4.8 ksymbol/s软符号流，dPMR使用2.4 ksymbol/s，
+TETRA DMO直接恢复pi/4-DQPSK差分相位。每种制式都要通过自己的同步与最短
+协议校验。DMR、P25、dPMR和NXDN96确认后生成48 kHz单声道int16鉴频流并交给
+DSD-Neo；TETRA DMO确认后只输出SCH/S参数，不生成DSD流。
 
 精密链路也可以直接调用：
 

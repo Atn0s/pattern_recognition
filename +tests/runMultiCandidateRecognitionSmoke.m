@@ -1,5 +1,5 @@
 function result = runMultiCandidateRecognitionSmoke()
-%RUNMULTICANDIDATERECOGNITIONSMOKE 验证所有 PSD 候选都进入 DDC 和识别。
+%RUNMULTICANDIDATERECOGNITIONSMOKE 验证所有 PSD 候选都进入 DDC 和参数细化。
 
 sampleRateHz = 1.024e6;
 centerFrequencyHz = 100e6;
@@ -31,6 +31,12 @@ assert(isequal([channelizedSignals.candidateRank].', (1:frequencySearch.candidat
 assert(isequal([identifications.candidateRank].', (1:frequencySearch.candidateCount).'));
 assert(report.processedCandidateCount == frequencySearch.candidateCount);
 assert(report.ddc.inputPassCount == 1);
+assert(all(strcmp({identifications.status}, 'unknown')));
+assert(all(strcmp({identifications.standard}, 'UNKNOWN')));
+assert(all([identifications.recognitionImplemented]));
+assert(~any([dsdStreams.ready]));
+assert(report.confirmedCandidateCount == 0);
+assert(all(report.recognitionImplementedMask));
 
 result.passed = true;
 result.candidateCount = frequencySearch.candidateCount;

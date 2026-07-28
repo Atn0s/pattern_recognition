@@ -1,17 +1,12 @@
-%PREVIEW_PSD_DDC 从整段宽带 IQ 一直处理到 DSD-Neo 解码语音。
+%PREVIEW_PSD_DDC 从整段宽带IQ搜索候选、执行五制式确认并调用DSD-Neo。
 projectRoot = fileparts(fileparts(mfilename('fullpath')));
 addpath(projectRoot);
 
-% sourcePath 是当前要搜索的完整 BVSP 录制；两遍都按 Chunk 顺序读取，
-% 不会把 61.44 MS/s 的原始宽带 IQ 一次性载入内存。
-sourcePath = '/home/lzkj/lzkj_workspace/DMR_signal/3.bvsp';
+% sourcePath 指向 capture.m 完成一次采集后写出的完整二进制 IQ 文件。
+% 两遍都按 Chunk 顺序读取，不会把 61.44 MS/s 的原始宽带 IQ 一次性载入内存。
+sourcePath = '/home/lzkj/lzkj_workspace/capture/ch9364Capture.dat';
 
 cfg = wbsr.defaultConfig();
-
-% 当前先用 3.bvsp 打通单路 DSD 接入。60 dB 是平均 PSD 高出全带中值
-% 噪声底的门限，可保留约 81.8 dB 的主峰并暂时排除约 41.5 dB 的镜像。
-% 这是测试入口的临时覆盖；恢复弱信号和多候选测试时删除这一行即可。
-cfg.frequencySearch.minimumPowerAboveFloorDb = 60;
 
 [frequencySearch, channelizedSignals, identifications, dsdStreams, report] = wbsr.pipeline.previewPsdRecognitionFile(sourcePath, cfg);
 
@@ -32,29 +27,46 @@ else
     fprintf('Direct DDC: no candidate exceeded the search threshold\n');
 end
 
-fprintf('Recognition: all %d candidates, %.3f s total; confidence is an evidence score, not probability\n', report.processedCandidateCount, report.recognitionElapsedSec);
+fprintf('Channel inspection: all %d candidates, %.3f s total\n', report.processedCandidateCount, report.channelInspectionElapsedSec);
 for candidateIndex = 1:numel(identifications)
     channelizedSignal = channelizedSignals(candidateIndex);
     identification = identifications(candidateIndex);
     dsdStream = dsdStreams(candidateIndex);
     fprintf('\nCandidate #%d: %.6f MHz coarse center, %.1f dB above floor\n', ...
         identification.candidateRank, channelizedSignal.centerRfFrequencyHz / 1e6, identification.candidatePowerAboveFloorDb);
-    fprintf('  Final: %s / %s, score %.3f, recognition %.3f s\n', ...
-        identification.status, identification.standard, identification.confidence, report.recognitionElapsedSecByCandidate(candidateIndex));
-
-    for probeIndex = 1:numel(identification.probeResults)
-        probe = identification.probeResults(probeIndex);
-        fprintf('    %-12s %-10s score %.3f, sync %d, max %.3f, periodic pairs %d, ratio %.3f\n', ...
-            probe.standard, probe.status, probe.confidence, probe.syncCount, probe.maximumSyncScore, probe.periodicPairCount, probe.periodicityRatio);
-    end
-
+    fprintf('  Channel parameters: %.6f MHz carrier, %.1f Hz residual offset, %.1f kHz occupied bandwidth\n', ...
+        identification.estimatedCarrierRfFrequencyHz / 1e6, identification.residualFrequencyOffsetHz, identification.refinedEstimatedBandwidthHz / 1e3);
+    fprintf('  Protocol result: %s / %s, %.3f s (%s)\n', identification.status, identification.standard, ...
+        report.channelInspectionElapsedSecByCandidate(candidateIndex), identification.reason);
     if strcmp(identification.status, 'confirmed')
-        fprintf('  Carrier: %.6f MHz, residual offset %.1f Hz, estimated occupied bandwidth %.1f kHz\n', ...
-            identification.estimatedCarrierRfFrequencyHz / 1e6, identification.residualFrequencyOffsetHz, identification.refinedEstimatedBandwidthHz / 1e3);
-        fprintf('  Air interface: %s, %s, %.1f ksym/s, %.1f kHz nominal channel\n', ...
+        fprintf('  Protocol evidence: %s %s, sync %.3f, %d bit errors, validation %s\n', ...
+            identification.trafficType, identification.syncType, identification.syncScore, identification.syncBitErrors, identification.validationType);
+        fprintf('  Air interface: %s, %s, %.1f ksymbol/s, %.1f kHz nominal channel\n', ...
             identification.modulation, identification.channelAccess, identification.symbolRateHz / 1e3, identification.nominalChannelBandwidthHz / 1e3);
-        if isfinite(identification.nominalDeviationHz)
-            fprintf('  Nominal outer deviation: %.1f Hz\n', identification.nominalDeviationHz);
+        if any(strcmp(identification.standard, {'DMR', 'P25_PHASE1', 'dPMR', 'NXDN96'}))
+            fprintf('  Estimated outer deviation: %.1f Hz\n', identification.protocolParameters.estimatedOuterDeviationHz);
+        end
+        if strcmp(identification.standard, 'DMR') && strcmp(identification.trafficType, 'DATA')
+            fprintf('  Slot Type: Colour Code %d, Data Type %d (%s), corrected bits %d\n', ...
+                identification.protocolParameters.colourCode, identification.protocolParameters.dataType, ...
+                identification.protocolParameters.dataTypeName, identification.validationErrorCount);
+        elseif strcmp(identification.standard, 'P25_PHASE1')
+            fprintf('  P25 NID: NAC 0x%03X, DUID 0x%X (%s), corrected bits %d\n', ...
+                identification.protocolParameters.nac, identification.protocolParameters.duid, ...
+                identification.protocolParameters.duidName, identification.validationErrorCount);
+        elseif strcmp(identification.standard, 'dPMR')
+            fprintf('  dPMR protected block: frame %.0f, message type %.0f, end type %.0f, corrected bits %d\n', ...
+                identification.protocolParameters.frameNumber, identification.protocolParameters.messageType, ...
+                identification.protocolParameters.endType, identification.validationErrorCount);
+        elseif strcmp(identification.standard, 'NXDN96')
+            fprintf('  NXDN LICH: 0x%02X, %s/%s, RAN %.0f, structure %.0f\n', ...
+                identification.protocolParameters.lichValue, identification.protocolParameters.rfChannelType, ...
+                identification.protocolParameters.functionalChannel, identification.protocolParameters.ran, ...
+                identification.protocolParameters.structure);
+        elseif strcmp(identification.standard, 'TETRA_DMO')
+            fprintf('  TETRA SCH/S: system %d, frame %d, slot %d, communication type %d\n', ...
+                identification.protocolParameters.systemCode, identification.protocolParameters.frameNumber, ...
+                identification.protocolParameters.slotNumber, identification.protocolParameters.communicationType);
         end
     end
 

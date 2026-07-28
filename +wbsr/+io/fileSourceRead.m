@@ -1,5 +1,5 @@
 function [source, iqChunk, sourceEnded] = fileSourceRead(source)
-%FILESOURCEREAD 读取下一段连续 CI16，并转换为 complex single IQ。
+%FILESOURCEREAD 读取下一段连续交织I/Q，并转换为complex single IQ。
 %
 % iqChunk.sourceSampleStart/End 使用零基半开区间 [start, end)，与 MATLAB 中 iqChunk.iq 的一基数组下标不同。
 
@@ -46,6 +46,10 @@ elseif strcmp(source.sampleFormat, 'ci12-lsb-in-u16-le')
     interleavedComponents = single(bitand(rawWords, uint16(4095)));
     negativeComponentMask = interleavedComponents >= 2048;
     interleavedComponents(negativeComponentMask) = interleavedComponents(negativeComponentMask) - 4096;
+elseif strcmp(source.sampleFormat, 'ci12-signed-text')
+    % capture.m已经把12-bit采样转成有符号十进制文本。fscanf指定数量
+    % 后会保留文件位置，使两遍式pipeline仍能按Chunk顺序读取。
+    interleavedComponents = single(fscanf(source.fileId, '%d', componentCount));
 else
     error('wbsr:io:fileSourceRead:UnsupportedSampleFormat', 'The capture sample format is not supported by FileSource.');
 end

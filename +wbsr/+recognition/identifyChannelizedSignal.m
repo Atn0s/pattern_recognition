@@ -1,141 +1,160 @@
 function identification = identifyChannelizedSignal(channelizedSignal, recognitionConfig)
-%IDENTIFYCHANNELIZEDSIGNAL 识别一个已下变频候选的物理层制式。
+%IDENTIFYCHANNELIZEDSIGNAL 细化信道参数并执行五种制式协议验证器。
 %
-% 输出只表示调制、同步字和帧周期证据，不执行 PDU、CRC 或 FEC 解码。
-% 识别探针彼此独立，但共享重采样和鉴频前端以降低短文件固定开销。
-
-if nargin < 2
-    recognitionConfig.maximumAnalysisSec = 1.5;
-end
+% channelizedSignal.iq是Direct DDC输出的完整时长复数IQ。DMR、P25
+% Phase 1和NXDN96共用4.8 ksymbol/s软符号流；dPMR使用独立的
+% 2.4 ksymbol/s支路；TETRA DMO直接使用复数IQ做差分相位恢复。
 
 identification = emptyIdentification();
+identification.candidateRank = channelizedSignal.candidateRank;
+identification.candidatePowerAboveFloorDb = channelizedSignal.candidatePowerAboveFloorDb;
+identification.coarseCenterRfFrequencyHz = channelizedSignal.centerRfFrequencyHz;
+identification.coarseEstimatedBandwidthHz = channelizedSignal.estimatedBandwidthHz;
+
 if isempty(channelizedSignal.iq)
+    identification.status = 'unknown';
     identification.reason = 'empty_channelized_signal';
     return;
 end
 
-[analysisIq, analysisSampleStart] = selectAnalysisWindow(channelizedSignal.iq, channelizedSignal.sampleRateHz, recognitionConfig.maximumAnalysisSec);
-if numel(analysisIq) < 4096
-    identification.reason = 'analysis_window_too_short';
-    return;
-end
-
+% Direct DDC 使用宽带 PSD 的粗中心。这里在候选通带内重新估计信号质心，
+% 为后续同步搜索和 DSD 鉴频提供更准确的残余频偏。
 searchHalfWidthHz = min(18e3, 0.45 * channelizedSignal.channelBandwidthHz);
-channelEstimate = wbsr.recognition.estimateChannelParameters(analysisIq, channelizedSignal.sampleRateHz, searchHalfWidthHz);
-family = wbsr.recognition.modulationFamily(analysisIq, channelizedSignal.sampleRateHz);
-definitions = wbsr.recognition.protocolDefinitions();
-fskResults = wbsr.recognition.probeFskProtocols(analysisIq, channelizedSignal.sampleRateHz, channelEstimate, family, definitions);
-tetraResult = wbsr.recognition.probeTetra(analysisIq, channelizedSignal.sampleRateHz, channelEstimate, family, definitions(5));
-probeResults = [fskResults; tetraResult];
+channelEstimate = wbsr.recognition.estimateChannelParameters(channelizedSignal.iq, channelizedSignal.sampleRateHz, searchHalfWidthHz);
 
-identification.status = 'unknown';
-identification.standard = 'UNKNOWN';
-identification.confidence = 0;
-identification.confidenceMeaning = 'heuristic_evidence_score_not_probability';
-identification.candidateRank = channelizedSignal.candidateRank;
-identification.candidatePowerAboveFloorDb = channelizedSignal.candidatePowerAboveFloorDb;
-identification.modulationFamily = family.name;
-identification.familyConfidence = family.confidence;
-identification.familyFeatures = family;
-identification.coarseCenterRfFrequencyHz = channelizedSignal.centerRfFrequencyHz;
-identification.coarseEstimatedBandwidthHz = channelizedSignal.estimatedBandwidthHz;
 identification.refinedEstimatedBandwidthHz = channelEstimate.estimatedBandwidthHz;
 identification.residualFrequencyOffsetHz = channelEstimate.centerFrequencyOffsetHz;
 identification.estimatedCarrierRfFrequencyHz = channelizedSignal.centerRfFrequencyHz + channelEstimate.centerFrequencyOffsetHz;
-identification.analysisSampleStart = uint64(analysisSampleStart);
-identification.analysisSampleEnd = uint64(analysisSampleStart + numel(analysisIq));
-identification.analysisStartSec = analysisSampleStart / channelizedSignal.sampleRateHz;
-identification.analysisEndSec = (analysisSampleStart + numel(analysisIq)) / channelizedSignal.sampleRateHz;
-identification.probeResults = probeResults;
+identification.channelizedSampleStart = uint64(0);
+identification.channelizedSampleEnd = uint64(numel(channelizedSignal.iq));
+identification.analysisStartSec = 0;
+identification.analysisEndSec = numel(channelizedSignal.iq) / channelizedSignal.sampleRateHz;
 
-confirmedIndices = find(strcmp({probeResults.status}, 'confirmed'));
-candidateIndices = find(strcmp({probeResults.status}, 'candidate'));
-if numel(confirmedIndices) == 1
-    identification = applyWinner(identification, probeResults(confirmedIndices), 'confirmed');
-elseif numel(confirmedIndices) > 1
+fsk4800Config = recognitionConfig.fsk4800;
+symbolView = wbsr.recognition.fsk4800SymbolView(channelizedSignal.iq, channelizedSignal.sampleRateHz, ...
+    channelEstimate.centerFrequencyOffsetHz, fsk4800Config.frontendLowpassCutoffHz, fsk4800Config.timingReferenceOuterDeviationHz);
+dmrResult = wbsr.recognition.dmr.recognize(symbolView, recognitionConfig.dmr, fsk4800Config);
+p25Result = wbsr.recognition.p25.recognize(symbolView, recognitionConfig.p25, fsk4800Config);
+nxdnResult = wbsr.recognition.nxdn.recognize(symbolView, recognitionConfig.nxdn);
+
+fsk2400Config = recognitionConfig.fsk2400;
+dpmrSymbolView = wbsr.recognition.fsk2400SymbolView(channelizedSignal.iq, channelizedSignal.sampleRateHz, ...
+    channelEstimate.centerFrequencyOffsetHz, fsk2400Config.frontendLowpassCutoffHz, fsk2400Config.timingReferenceOuterDeviationHz);
+dpmrResult = wbsr.recognition.dpmr.recognize(dpmrSymbolView, recognitionConfig.dpmr, fsk2400Config);
+
+tetraResult = wbsr.recognition.tetra.recognize(channelizedSignal.iq, channelizedSignal.sampleRateHz, ...
+    channelEstimate.centerFrequencyOffsetHz, recognitionConfig.tetra);
+
+dmrConfirmed = dmrResult.validationPassed;
+p25Confirmed = p25Result.validationPassed;
+nxdnConfirmed = nxdnResult.validationPassed;
+dpmrConfirmed = dpmrResult.validationPassed;
+tetraConfirmed = tetraResult.validationPassed;
+confirmedCount = nnz([dmrConfirmed, p25Confirmed, nxdnConfirmed, dpmrConfirmed, tetraConfirmed]);
+
+if confirmedCount == 1 && dmrConfirmed
+    identification = applyProtocolResult(identification, dmrResult);
+elseif confirmedCount == 1 && p25Confirmed
+    identification = applyProtocolResult(identification, p25Result);
+elseif confirmedCount == 1 && nxdnConfirmed
+    identification = applyProtocolResult(identification, nxdnResult);
+elseif confirmedCount == 1 && dpmrConfirmed
+    identification = applyProtocolResult(identification, dpmrResult);
+elseif confirmedCount == 1 && tetraConfirmed
+    identification = applyProtocolResult(identification, tetraResult);
+elseif confirmedCount > 1
+    confirmedStandards = cell(0, 1);
+    if dmrConfirmed
+        confirmedStandards{end + 1, 1} = 'DMR';
+    end
+    if p25Confirmed
+        confirmedStandards{end + 1, 1} = 'P25_PHASE1';
+    end
+    if nxdnConfirmed
+        confirmedStandards{end + 1, 1} = 'NXDN96';
+    end
+    if dpmrConfirmed
+        confirmedStandards{end + 1, 1} = 'dPMR';
+    end
+    if tetraConfirmed
+        confirmedStandards{end + 1, 1} = 'TETRA_DMO';
+    end
     identification.status = 'ambiguous';
-    identification.candidateStandards = {probeResults(confirmedIndices).standard};
-    identification.confidence = max([probeResults(confirmedIndices).confidence]);
-    identification.reason = 'multiple_protocols_reached_confirmation_threshold';
-elseif ~isempty(candidateIndices)
-    [~, bestCandidateOffset] = max([probeResults(candidateIndices).confidence]);
-    identification = applyWinner(identification, probeResults(candidateIndices(bestCandidateOffset)), 'candidate');
+    identification.standard = 'AMBIGUOUS';
+    identification.recognitionImplemented = true;
+    identification.protocolParameters.confirmedStandards = confirmedStandards;
+    identification.reason = 'multiple_protocol_validations_passed';
 else
-    identification.reason = 'no_sync_and_periodicity_confirmation';
+    identification.recognitionImplemented = true;
+    identification.protocolParameters.dmrReason = dmrResult.reason;
+    identification.protocolParameters.p25Phase1Reason = p25Result.reason;
+    identification.protocolParameters.nxdn96Reason = nxdnResult.reason;
+    identification.protocolParameters.dpmrReason = dpmrResult.reason;
+    identification.protocolParameters.tetraDmoReason = tetraResult.reason;
+    identification.reason = 'no_protocol_validation';
+end
+
+if isfinite(identification.syncTimeSec)
+    identification.syncChannelizedSample = uint64(round(identification.syncTimeSec * channelizedSignal.sampleRateHz));
+    identification.syncSampleKnown = false;
 end
 end
 
-function [analysisIq, analysisSampleStart] = selectAnalysisWindow(iq, sampleRateHz, maximumAnalysisSec)
-maximumAnalysisSampleCount = round(maximumAnalysisSec * sampleRateHz);
-if numel(iq) <= maximumAnalysisSampleCount
-    analysisIq = iq(:);
-    analysisSampleStart = 0;
-    return;
-end
-
-% 较长录制只用 10 ms 分块功率选择一个连续窗口。它遍历一次窄带 IQ，
-% 不生成时频矩阵，也不会遗漏位于文件后部的主要发射时段。
-powerBlockSampleCount = max(1, round(10e-3 * sampleRateHz));
-completeBlockCount = floor(numel(iq) / powerBlockSampleCount);
-completeIq = iq(1:completeBlockCount * powerBlockSampleCount);
-blockPowerLinear = mean(reshape(abs(completeIq) .^ 2, powerBlockSampleCount, completeBlockCount), 1);
-analysisBlockCount = max(1, floor(maximumAnalysisSampleCount / powerBlockSampleCount));
-windowPowerLinear = conv(blockPowerLinear, ones(1, analysisBlockCount), 'valid');
-[~, bestWindowIndex] = max(windowPowerLinear);
-analysisSampleStart = (bestWindowIndex - 1) * powerBlockSampleCount;
-analysisSampleEnd = min(numel(iq), analysisSampleStart + maximumAnalysisSampleCount);
-analysisIq = iq(analysisSampleStart + 1:analysisSampleEnd);
-end
-
-function identification = applyWinner(identification, winner, status)
-identification.status = status;
-identification.standard = winner.standard;
-identification.confidence = winner.confidence;
-identification.confidenceMeaning = winner.confidenceMeaning;
-identification.modulation = winner.modulation;
-identification.channelAccess = winner.channelAccess;
-identification.symbolRateHz = winner.symbolRateHz;
-identification.decoderSampleRateHz = winner.decoderSampleRateHz;
-identification.samplesPerSymbol = winner.samplesPerSymbol;
-identification.nominalChannelBandwidthHz = winner.nominalChannelBandwidthHz;
-identification.nominalDeviationHz = winner.nominalDeviationHz;
-identification.framePeriodSec = winner.framePeriodSec;
-identification.residualFrequencyOffsetHz = winner.residualFrequencyOffsetHz;
-identification.estimatedCarrierRfFrequencyHz = identification.coarseCenterRfFrequencyHz + winner.residualFrequencyOffsetHz;
-identification.evidenceType = winner.evidenceType;
-identification.reason = winner.reason;
-identification.candidateStandards = {winner.standard};
+function identification = applyProtocolResult(identification, protocolResult)
+identification.status = protocolResult.status;
+identification.standard = protocolResult.standard;
+identification.recognitionImplemented = protocolResult.recognitionImplemented;
+identification.validationPassed = protocolResult.validationPassed;
+identification.trafficType = protocolResult.trafficType;
+identification.syncType = protocolResult.syncType;
+identification.syncScore = protocolResult.syncScore;
+identification.syncBitErrors = protocolResult.syncBitErrors;
+identification.syncTimeSec = protocolResult.syncTimeSec;
+identification.validationType = protocolResult.validationType;
+identification.validationErrorCount = protocolResult.validationErrorCount;
+identification.protocolParameters = protocolResult.protocolParameters;
+identification.modulation = protocolResult.modulation;
+identification.channelAccess = protocolResult.channelAccess;
+identification.symbolRateHz = protocolResult.symbolRateHz;
+identification.decoderSampleRateHz = protocolResult.decoderSampleRateHz;
+identification.decoderLowpassCutoffHz = protocolResult.decoderLowpassCutoffHz;
+identification.nominalChannelBandwidthHz = protocolResult.nominalChannelBandwidthHz;
+identification.nominalDeviationHz = protocolResult.nominalDeviationHz;
+identification.reason = protocolResult.reason;
 end
 
 function identification = emptyIdentification()
 identification.status = 'unknown';
 identification.standard = 'UNKNOWN';
-identification.confidence = 0;
-identification.confidenceMeaning = 'heuristic_evidence_score_not_probability';
+identification.recognitionImplemented = false;
+identification.validationPassed = false;
 identification.candidateRank = 0;
 identification.candidatePowerAboveFloorDb = NaN;
-identification.modulation = '';
-identification.channelAccess = '';
-identification.symbolRateHz = NaN;
-identification.decoderSampleRateHz = NaN;
-identification.samplesPerSymbol = NaN;
-identification.nominalChannelBandwidthHz = NaN;
-identification.nominalDeviationHz = NaN;
-identification.framePeriodSec = NaN;
-identification.modulationFamily = 'uncertain';
-identification.familyConfidence = 0;
-identification.familyFeatures = struct();
 identification.coarseCenterRfFrequencyHz = NaN;
 identification.estimatedCarrierRfFrequencyHz = NaN;
 identification.residualFrequencyOffsetHz = NaN;
 identification.coarseEstimatedBandwidthHz = NaN;
 identification.refinedEstimatedBandwidthHz = NaN;
-identification.analysisSampleStart = uint64(0);
-identification.analysisSampleEnd = uint64(0);
+identification.channelizedSampleStart = uint64(0);
+identification.channelizedSampleEnd = uint64(0);
 identification.analysisStartSec = 0;
 identification.analysisEndSec = 0;
-identification.evidenceType = '';
-identification.candidateStandards = {};
-identification.probeResults = repmat(struct(), 0, 1);
+identification.trafficType = '';
+identification.syncType = '';
+identification.syncScore = NaN;
+identification.syncBitErrors = NaN;
+identification.syncTimeSec = NaN;
+identification.syncChannelizedSample = uint64(0);
+identification.syncSampleKnown = false;
+identification.validationType = '';
+identification.validationErrorCount = NaN;
+identification.protocolParameters = struct();
+identification.modulation = '';
+identification.channelAccess = '';
+identification.symbolRateHz = NaN;
+identification.decoderSampleRateHz = NaN;
+identification.decoderLowpassCutoffHz = NaN;
+identification.nominalChannelBandwidthHz = NaN;
+identification.nominalDeviationHz = NaN;
 identification.reason = 'not_processed';
 end

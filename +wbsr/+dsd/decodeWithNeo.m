@@ -15,6 +15,31 @@ report.skippedCount = 0;
 if resultCount == 0
     return;
 end
+
+% 没有经过协议确认的候选不能送入 DSD。先完整填写跳过原因，并在没有
+% 可解码流时直接返回，避免创建空目录或无意义地检查外部程序。
+decodableMask = false(resultCount, 1);
+for streamIndex = 1:resultCount
+    stream = streams(streamIndex);
+    results(streamIndex).candidateRank = stream.candidateRank;
+    results(streamIndex).standard = stream.standard;
+    results(streamIndex).centerRfFrequencyHz = stream.centerRfFrequencyHz;
+    if ~stream.ready
+        results(streamIndex).reason = stream.reason;
+    elseif ~stream.directPcmCompatible
+        results(streamIndex).reason = 'stream_is_not_discriminator_pcm';
+    elseif isempty(decoderModeForStandard(stream.standard))
+        results(streamIndex).reason = 'standard_is_not_supported_by_dsd_neo_adapter';
+    else
+        decodableMask(streamIndex) = true;
+        results(streamIndex).reason = '';
+    end
+end
+report.skippedCount = nnz(~decodableMask);
+
+if ~any(decodableMask)
+    return;
+end
 if ~isfile(neoConfig.appImagePath)
     error('wbsr:dsd:decodeWithNeo:AppImageNotFound', 'DSD-Neo AppImage does not exist: %s', neoConfig.appImagePath);
 end
@@ -36,25 +61,13 @@ for streamIndex = 1:resultCount
     result.standard = stream.standard;
     result.centerRfFrequencyHz = stream.centerRfFrequencyHz;
 
-    if ~stream.ready
-        result.reason = stream.reason;
-        results(streamIndex) = result;
-        continue;
-    end
-    if ~stream.directPcmCompatible
-        result.reason = 'stream_is_not_discriminator_pcm';
-        results(streamIndex) = result;
+    if ~decodableMask(streamIndex)
         continue;
     end
 
     decoderMode = decoderModeForStandard(stream.standard);
-    if isempty(decoderMode)
-        result.reason = 'standard_is_not_supported_by_dsd_neo_adapter';
-        results(streamIndex) = result;
-        continue;
-    end
-
     fileStem = sprintf('candidate_%02d_%.0fHz_%s', stream.candidateRank, stream.centerRfFrequencyHz, stream.standard);
+    result.reason = '';
     result.inputWavPath = wbsr.dsd.writeInputWav(stream, inputDirectory);
     result.decodedWavPath = fullfile(decodedDirectory, [fileStem '_voice.wav']);
     result.logPath = fullfile(logDirectory, [fileStem '.log']);

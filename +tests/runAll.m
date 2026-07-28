@@ -12,8 +12,13 @@ results.ch9364CaptureSourceSmoke = tests.runCh9364CaptureSourceSmoke();
 results.wholeFilePsdSmoke = tests.runWholeFilePsdSmoke();
 results.directDdcSmoke = tests.runDirectDdcSmoke();
 results.psdDdcPreviewSmoke = tests.runPsdDdcPreviewSmoke();
-results.lightweightRecognitionSmoke = tests.runLightweightRecognitionSmoke();
+results.recognitionBoundarySmoke = tests.runRecognitionBoundarySmoke();
+results.dmrRecognitionSmoke = tests.runDmrRecognitionSmoke();
+results.p25RecognitionSmoke = tests.runP25RecognitionSmoke();
+results.dpmrRecognitionSmoke = tests.runDpmrRecognitionSmoke();
+results.nxdnRecognitionSmoke = tests.runNxdnRecognitionSmoke();
+results.tetraRecognitionSmoke = tests.runTetraRecognitionSmoke();
 results.multiCandidateRecognitionSmoke = tests.runMultiCandidateRecognitionSmoke();
 results.dsdInputWavSmoke = tests.runDsdInputWavSmoke();
-fprintf('WBSR tests passed: precise discovery, PSD/DDC, recognition, and DSD WAV contract\n');
+fprintf('WBSR tests passed: discovery, PSD/DDC, five-standard recognition, and DSD WAV contract\n');
 end
