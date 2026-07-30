@@ -30,9 +30,9 @@ cfg.search.edgeGuardWidthHz = 100e3;
 % frequency bin 数；8192 点在 61.44 MS/s 下对应 7.5 kHz 间隔。
 cfg.frequencySearch.nfft = 8192;
 
-% Welch 相邻分析窗的重叠比例。它只改善整段 PSD 统计，不形成供后续
-% Tracker 使用的时间检测结果。
-cfg.frequencySearch.frameOverlapRatio = 0.5;
+% 整段宽带Welch相邻Frame的重叠比例。20%在真实采集和五载波合成
+% 输入上保持候选数与粗中心，同时比50%减少约38%的Frame。
+cfg.frequencySearch.frameOverlapRatio = 0.2;
 
 % 平均 PSD 高出全带宽中值这么多时才形成频率候选。当前 20 dB 先
 % 避开 3.bvsp 两侧频带边缘的大量弱起伏，后续用多制式数据再调整。
@@ -58,21 +58,26 @@ cfg.ddc.targetOutputSampleRateHz = 96e3;
 % 25 kHz 的目标信号，同时给粗频率误差留出余量。
 cfg.ddc.channelBandwidthHz = 40e3;
 
-% DMR、P25 Phase 1和后续NXDN96共用一条4.8 ksymbol/s鉴频与定时
-% 恢复支路。截止频率9.5 kHz覆盖12.5 kHz信道中的4FSK主能量。
-cfg.recognition.fsk4800.frontendLowpassCutoffHz = 9.5e3;
+% 窄带载频和99%占用带宽使用的Welch Frame重叠比例。20%在真实DMR
+% 和四路合成候选上保持参数与协议结果，同时比50%减少约38%的Frame；
+% 10%额外节省较小，但短时质心波动更明显。
+cfg.recognition.channelEstimate.frameOverlapRatio = 0.2;
 
-% 定时环输入用该最外层频偏归一化。1944 Hz来自当前DMR参考支路；
-% 恢复结果会重新换算为Hz，因此不要求各制式具有相同频偏。
-cfg.recognition.fsk4800.timingReferenceOuterDeviationHz = 1944;
+% DMR、P25 Phase 1和NXDN96共用48 kHz鉴频与4.8 ksymbol/s固定
+% 10相位搜索。截止频率9.5 kHz覆盖12.5 kHz信道中的4FSK主能量。
+cfg.recognition.fsk4800.frontendLowpassCutoffHz = 9.5e3;
 
 % 24-symbol同步模板与软符号窗口的归一化相关门限。它只建立DMR同步
 % 候选；最终确认还必须通过完整48 bit硬判决或Slot Type纠错。
 cfg.recognition.dmr.softSyncCorrelationThreshold = 0.85;
 
 % Voice Sync最多允许的48 bit硬判决误码数。该值是接收机工程门限，
-% 不是协议常量；BVSP强信号为0，当前0.5 s CH9364实录为3。
+% 不是协议常量；当前固定相位组在CH9364实录中选出的同步为0 bit。
 cfg.recognition.dmr.maximumSyncBitErrors = 3;
+
+% Golay(20,8)理论上可纠正3 bit。固定相位组把同步试探次数扩大到10倍，
+% 快速分类只接受最多2 bit纠正，避免非线性镜像在纠错极限处被确认。
+cfg.recognition.dmr.maximumSlotTypeBitErrors = 2;
 
 % P25 48 bit Frame Sync软相关只建立候选，NID校验通过后才确认制式。
 cfg.recognition.p25.softSyncCorrelationThreshold = 0.85;
@@ -119,16 +124,13 @@ cfg.recognition.tetra.maximumPreambleBitErrors = 2;
 cfg.recognition.tetra.maximumFrequencyBitErrors = 8;
 cfg.recognition.tetra.maximumTailBitErrors = 1;
 
-% DSD-Neo AppImage 位于仓库根目录。适配器通过无 FUSE 解包模式启动，
-% 因而不依赖当前失效的 /usr/local/bin/dsd-neo 软链接。
-cfg.dsdNeo.appImagePath = fullfile(projectRoot, 'dsd-neo.AppImage');
+% DSD-FME输出根目录。每次调用建立独立run目录，其中input保存48 kHz
+% 鉴频WAV，decoded/fme和logs/fme分别保存语音与协议日志。
+cfg.dsd.outputRoot = fullfile(projectRoot, 'artifacts', 'dsd');
 
-% 每次离线解码在该目录下建立独立 run 子目录，保存输入 WAV、解码语音
-% 和控制台日志。artifacts 已由 Git 忽略。
-cfg.dsdNeo.outputRoot = fullfile(projectRoot, 'artifacts', 'dsd');
-
-% null 禁止 DSD-Neo 同时向声卡播放；解码语音仍由 -w 写入 WAV。
-cfg.dsdNeo.audioOutput = 'null';
+% 四种4FSK制式统一使用DSD-FME。适配器用stdout激活语音合成并丢弃
+% 实时PCM，只保留-w写出的8 kHz语音WAV和stderr协议日志。
+cfg.dsdFme.executablePath = '/usr/local/bin/dsd-fme';
 
 % NoiseModel 当前不进入 previewFile 主路径，以下参数只保留给独立参考
 % 模块和回归测试，待需要长期背景或 SNR 估计时再接回。

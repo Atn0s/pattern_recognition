@@ -2,8 +2,8 @@ function [syncHits, searchReport] = findSyncHits(symbolView, receiverConfig)
 %FINDSYNCHITS 搜索四种dPMR Frame Sync并验证其后的最短保护块。
 %
 % symbolView.softFrequencyDeviationHz每行是一个2.4 ksymbol/s软符号。
-% 同步相关只产生候选；FS1/FS4需CRC8，FS2需CRC7，FS3需重复END块
-% 的CRC7通过后才确认制式。
+% 同步相关的正负号只表示鉴频极性，因此用相关幅度同时搜索两种极性；
+% FS1/FS4需CRC8，FS2需CRC7，FS3需重复END块的CRC7通过后才确认制式。
 
 protocol = wbsr.recognition.dpmr.protocol();
 softSymbolsHz = symbolView.softFrequencyDeviationHz(:);
@@ -23,13 +23,14 @@ for syncIndex = 1:numel(protocol.syncDefinitions)
     windowEnergyHzSquared = max(windowSquaredSumHz - windowSumHz .^ 2 / syncSymbolCount, eps);
     correlationNumerator = conv(softSymbolsHz, flipud(centeredTemplateLevels), 'valid');
     normalizedCorrelation = correlationNumerator ./ sqrt(windowEnergyHzSquared * sum(centeredTemplateLevels .^ 2));
-    maximumCorrelationBySync(syncIndex) = max(normalizedCorrelation);
+    correlationMagnitude = abs(normalizedCorrelation);
+    maximumCorrelationBySync(syncIndex) = max(correlationMagnitude);
 
     if maximumCorrelationBySync(syncIndex) < receiverConfig.softSyncCorrelationThreshold
         continue;
     end
 
-    [candidateScores, candidateStarts] = findpeaks(normalizedCorrelation, 'MinPeakHeight', receiverConfig.softSyncCorrelationThreshold, 'MinPeakDistance', syncSymbolCount);
+    [candidateScores, candidateStarts] = findpeaks(correlationMagnitude, 'MinPeakHeight', receiverConfig.softSyncCorrelationThreshold, 'MinPeakDistance', syncSymbolCount);
     for candidateIndex = 1:numel(candidateStarts)
         hit = verifySyncCandidate(softSymbolsHz, candidateStarts(candidateIndex), candidateScores(candidateIndex), definition, protocol, receiverConfig);
         hitCells{end + 1, 1} = hit; %#ok<AGROW>
@@ -57,8 +58,8 @@ measuredSyncHz = softSymbolsHz(firstSymbolIndex:firstSymbolIndex + syncSymbolCou
 fitMatrix = [ones(syncSymbolCount, 1), definition.levels];
 fitParameters = fitMatrix \ measuredSyncHz;
 localOffsetHz = fitParameters(1);
-frequencyStepHz = fitParameters(2);
-normalizedSyncLevels = (measuredSyncHz - localOffsetHz) / frequencyStepHz;
+signedFrequencyStepHz = fitParameters(2);
+normalizedSyncLevels = (measuredSyncHz - localOffsetHz) / signedFrequencyStepHz;
 hardSyncBits = wbsr.recognition.slice4FskBits(normalizedSyncLevels);
 syncBitErrors = nnz(hardSyncBits ~= definition.bits);
 
@@ -70,11 +71,12 @@ hit.syncTimeSec = (firstSymbolIndex - 1) / protocol.symbolRateHz;
 hit.softCorrelation = softCorrelation;
 hit.syncBitErrors = syncBitErrors;
 hit.localOffsetHz = localOffsetHz;
-hit.estimatedFrequencyStepHz = frequencyStepHz;
-hit.estimatedOuterDeviationHz = 3 * abs(frequencyStepHz);
+hit.polarityInverted = signedFrequencyStepHz < 0;
+hit.estimatedFrequencyStepHz = abs(signedFrequencyStepHz);
+hit.estimatedOuterDeviationHz = 3 * hit.estimatedFrequencyStepHz;
 hit.validationType = definition.validationType;
 
-if frequencyStepHz <= 0 || syncBitErrors > receiverConfig.maximumSyncBitErrors
+if syncBitErrors > receiverConfig.maximumSyncBitErrors
     hit.reason = 'dpmr_hard_sync_verification_failed';
     return;
 end
@@ -87,7 +89,7 @@ if lastValidationSymbol > numel(softSymbolsHz)
 end
 
 validationSymbolsHz = softSymbolsHz(firstValidationSymbol:lastValidationSymbol);
-normalizedValidationLevels = (validationSymbolsHz - localOffsetHz) / frequencyStepHz;
+normalizedValidationLevels = (validationSymbolsHz - localOffsetHz) / signedFrequencyStepHz;
 validationBits = wbsr.recognition.slice4FskBits(normalizedValidationLevels);
 validation = decodeValidationBlock(validationBits, definition.name);
 
@@ -142,6 +144,7 @@ hit.syncTimeSec = NaN;
 hit.softCorrelation = NaN;
 hit.syncBitErrors = NaN;
 hit.localOffsetHz = NaN;
+hit.polarityInverted = false;
 hit.estimatedFrequencyStepHz = NaN;
 hit.estimatedOuterDeviationHz = NaN;
 hit.validationType = '';

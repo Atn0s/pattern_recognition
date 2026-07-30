@@ -2,7 +2,7 @@ function identification = identifyChannelizedSignal(channelizedSignal, recogniti
 %IDENTIFYCHANNELIZEDSIGNAL 细化信道参数并执行五种制式协议验证器。
 %
 % channelizedSignal.iq是Direct DDC输出的完整时长复数IQ。DMR、P25
-% Phase 1和NXDN96共用4.8 ksymbol/s软符号流；dPMR使用独立的
+% Phase 1和NXDN96共用4.8 ksymbol/s固定相位组；dPMR使用独立的
 % 2.4 ksymbol/s支路；TETRA DMO直接使用复数IQ做差分相位恢复。
 
 identification = emptyIdentification();
@@ -20,7 +20,8 @@ end
 % Direct DDC 使用宽带 PSD 的粗中心。这里在候选通带内重新估计信号质心，
 % 为后续同步搜索和 DSD 鉴频提供更准确的残余频偏。
 searchHalfWidthHz = min(18e3, 0.45 * channelizedSignal.channelBandwidthHz);
-channelEstimate = wbsr.recognition.estimateChannelParameters(channelizedSignal.iq, channelizedSignal.sampleRateHz, searchHalfWidthHz);
+channelEstimate = wbsr.recognition.estimateChannelParameters(channelizedSignal.iq, channelizedSignal.sampleRateHz, ...
+    searchHalfWidthHz, recognitionConfig.channelEstimate.frameOverlapRatio);
 
 identification.refinedEstimatedBandwidthHz = channelEstimate.estimatedBandwidthHz;
 identification.residualFrequencyOffsetHz = channelEstimate.centerFrequencyOffsetHz;
@@ -31,11 +32,12 @@ identification.analysisStartSec = 0;
 identification.analysisEndSec = numel(channelizedSignal.iq) / channelizedSignal.sampleRateHz;
 
 fsk4800Config = recognitionConfig.fsk4800;
-symbolView = wbsr.recognition.fsk4800SymbolView(channelizedSignal.iq, channelizedSignal.sampleRateHz, ...
-    channelEstimate.centerFrequencyOffsetHz, fsk4800Config.frontendLowpassCutoffHz, fsk4800Config.timingReferenceOuterDeviationHz);
-dmrResult = wbsr.recognition.dmr.recognize(symbolView, recognitionConfig.dmr, fsk4800Config);
-p25Result = wbsr.recognition.p25.recognize(symbolView, recognitionConfig.p25, fsk4800Config);
-nxdnResult = wbsr.recognition.nxdn.recognize(symbolView, recognitionConfig.nxdn);
+symbolViews = wbsr.recognition.fsk4800SymbolViews(channelizedSignal.iq, channelizedSignal.sampleRateHz, ...
+    channelEstimate.centerFrequencyOffsetHz, fsk4800Config.frontendLowpassCutoffHz);
+phaseBankResults = wbsr.recognition.recognizeFsk4800PhaseBank(symbolViews, recognitionConfig);
+dmrResult = phaseBankResults.dmr;
+p25Result = phaseBankResults.p25Phase1;
+nxdnResult = phaseBankResults.nxdn96;
 
 fsk2400Config = recognitionConfig.fsk2400;
 dpmrSymbolView = wbsr.recognition.fsk2400SymbolView(channelizedSignal.iq, channelizedSignal.sampleRateHz, ...
@@ -91,6 +93,8 @@ else
     identification.protocolParameters.nxdn96Reason = nxdnResult.reason;
     identification.protocolParameters.dpmrReason = dpmrResult.reason;
     identification.protocolParameters.tetraDmoReason = tetraResult.reason;
+    identification.protocolParameters.fsk4800TimingRecoveryMethod = phaseBankResults.timingRecoveryMethod;
+    identification.protocolParameters.fsk4800TimingPhaseCount = phaseBankResults.timingPhaseCount;
     identification.reason = 'no_protocol_validation';
 end
 

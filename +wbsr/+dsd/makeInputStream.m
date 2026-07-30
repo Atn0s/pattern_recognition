@@ -18,7 +18,7 @@ if ~strcmp(identification.status, 'confirmed')
 end
 
 if strcmp(identification.standard, 'TETRA_DMO')
-    stream.reason = 'tetra_dmo_has_no_dsd_neo_decoder';
+    stream.reason = 'tetra_dmo_has_no_dsd_decoder';
     stream.transportHint = 'classification stops after TETRA DMO protocol validation';
     return;
 end
@@ -27,7 +27,14 @@ if ~any(strcmp(identification.standard, {'DMR', 'P25_PHASE1', 'dPMR', 'NXDN96'})
     return;
 end
 
-frontend = wbsr.recognition.fskDiscriminator(channelizedSignal.iq, channelizedSignal.sampleRateHz, identification.residualFrequencyOffsetHz, identification.decoderLowpassCutoffHz, identification.nominalDeviationHz);
+% polarityInverted只描述鉴频频率轴相对协议dibit映射的方向。PCM保留接收
+% 到的方向，由FME的制式专用选项校正，避免在MATLAB和后端各翻转一次。
+if strcmp(identification.standard, 'dPMR')
+    stream.polarityInverted = identification.protocolParameters.polarityInverted;
+end
+
+frontend = wbsr.recognition.fskDiscriminator(channelizedSignal.iq, channelizedSignal.sampleRateHz, ...
+    identification.residualFrequencyOffsetHz, identification.decoderLowpassCutoffHz);
 
 % 标称最外层频偏映射到PCM满量程的80%，给瞬态和频偏估计误差
 % 留出余量。最终饱和只发生在模块边界，内部仍保留Hz物理量。
@@ -59,6 +66,7 @@ stream.sampleCount = uint64(0);
 stream.durationSec = 0;
 stream.centerRfFrequencyHz = NaN;
 stream.frequencyOffsetCorrectionHz = NaN;
+stream.polarityInverted = false;
 stream.sourceSampleStart = uint64(0);
 stream.sourceSampleEnd = uint64(0);
 stream.directPcmCompatible = false;

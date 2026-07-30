@@ -47,6 +47,10 @@ dpmrResult.protocolParameters.communicationMode = hit.communicationMode;
 dpmrResult.protocolParameters.communicationFormat = hit.communicationFormat;
 dpmrResult.protocolParameters.messageType = hit.messageType;
 dpmrResult.protocolParameters.endType = hit.endType;
+
+% true表示当前鉴频频率轴与dPMR空口dibit映射相反。识别器已用带符号
+% 频偏完成协议验证，后续FME适配器仍需据此选择-xd。
+dpmrResult.protocolParameters.polarityInverted = hit.polarityInverted;
 dpmrResult.protocolParameters.estimatedFrequencyStepHz = hit.estimatedFrequencyStepHz;
 dpmrResult.protocolParameters.estimatedOuterDeviationHz = hit.estimatedOuterDeviationHz;
 dpmrResult.protocolParameters.localSyncOffsetHz = hit.localOffsetHz;

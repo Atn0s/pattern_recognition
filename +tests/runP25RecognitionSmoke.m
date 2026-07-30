@@ -19,6 +19,8 @@ assert(identification.protocolParameters.nac == expectedNac);
 assert(identification.protocolParameters.duid == expectedDuid);
 assert(strcmp(identification.protocolParameters.duidName, 'LDU1'));
 assert(identification.validationErrorCount == 0);
+assert(strcmp(identification.protocolParameters.timingRecoveryMethod, 'fixed_integer_phase_bank'));
+assert(identification.protocolParameters.timingPhaseCount == 10);
 
 dsdStream = wbsr.dsd.makeInputStream(channelizedSignal, identification);
 assert(dsdStream.ready);

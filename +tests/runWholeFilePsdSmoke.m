@@ -17,7 +17,7 @@ testIq = single(toneIq) + noiseIq;
 
 cfg = wbsr.defaultConfig();
 cfg.frequencySearch.nfft = 1024;
-cfg.frequencySearch.frameOverlapRatio = 0.5;
+assert(cfg.frequencySearch.frameOverlapRatio == 0.2);
 cfg.frequencySearch.minimumPowerAboveFloorDb = 12;
 cfg.frequencySearch.minimumCandidateSpacingHz = 25e3;
 cfg.frequencySearch.maximumCandidateCount = 8;

@@ -31,7 +31,7 @@ Parallel Computing Toolbox 不再被禁止。项目保留确定性串行基线�
 | 工具箱 | 可用能力 | 适用位置 |
 |---|---|---|
 | MATLAB | `fft`、`fftshift`、`movmedian`、`matlab.unittest` | 基础数值、NoiseModel、测试 |
-| Signal Processing Toolbox | `hann`、`periodogram`、`stft`、`spectrogram`、`pspectrum`、`pwelch`、`pow2db` | 窗函数、PSD、功率单位转换、时频参考和诊断 |
+| Signal Processing Toolbox | `hann`、`periodogram`、`stft`、`spectrogram`、`pspectrum`、`pwelch`、`obw`、`pow2db` | 窗函数、PSD、占用带宽、功率单位转换、时频参考和诊断 |
 | Signal Processing Toolbox | `designfilt`、`kaiserord`、`lowpass`、`resample` | 滤波器设计、重采样参考 |
 | DSP System Toolbox | `dsp.STFT`、`dsp.SpectrumAnalyzer` | 流式 STFT 和交互诊断 |
 | DSP System Toolbox | `dsp.DigitalDownConverter`、`dsp.NCO` | DDC 与连续本振参考 |

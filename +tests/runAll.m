@@ -21,5 +21,6 @@ results.nxdnRecognitionSmoke = tests.runNxdnRecognitionSmoke();
 results.tetraRecognitionSmoke = tests.runTetraRecognitionSmoke();
 results.multiCandidateRecognitionSmoke = tests.runMultiCandidateRecognitionSmoke();
 results.dsdInputWavSmoke = tests.runDsdInputWavSmoke();
-fprintf('WBSR tests passed: discovery, PSD/DDC, five-standard recognition, and DSD WAV contract\n');
+results.dsdBackendSmoke = tests.runDsdBackendSmoke();
+fprintf('WBSR tests passed: discovery, PSD/DDC, five-standard recognition, and DSD-FME adapter\n');
 end

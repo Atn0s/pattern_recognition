@@ -40,7 +40,9 @@ for syncIndex = 1:numel(protocol.syncDefinitions)
 
     [candidateScores, candidateStarts] = findpeaks(normalizedCorrelation, 'MinPeakHeight', receiverConfig.softSyncCorrelationThreshold, 'MinPeakDistance', syncSymbolCount);
     for candidateIndex = 1:numel(candidateStarts)
-        hit = verifySyncCandidate(softSymbolsHz, candidateStarts(candidateIndex), candidateScores(candidateIndex), definition, receiverConfig.maximumSyncBitErrors);
+        hit = verifySyncCandidate(softSymbolsHz, symbolView.timingPhaseSec, candidateStarts(candidateIndex), ...
+            candidateScores(candidateIndex), definition, receiverConfig.maximumSyncBitErrors, ...
+            receiverConfig.maximumSlotTypeBitErrors);
         hitCells{end + 1, 1} = hit; %#ok<AGROW>
     end
 end
@@ -60,7 +62,8 @@ searchReport.verifiedSyncCount = nnz([syncHits.validationPassed]);
 searchReport.maximumCorrelationBySync = maximumCorrelationBySync;
 end
 
-function hit = verifySyncCandidate(softSymbolsHz, firstSymbolIndex, softCorrelation, definition, maximumSyncBitErrors)
+function hit = verifySyncCandidate(softSymbolsHz, timingPhaseSec, firstSymbolIndex, softCorrelation, definition, ...
+    maximumSyncBitErrors, maximumSlotTypeBitErrors)
 measuredSyncHz = softSymbolsHz(firstSymbolIndex:firstSymbolIndex + 23);
 fitMatrix = [ones(24, 1), definition.levels];
 fitParameters = fitMatrix \ measuredSyncHz;
@@ -76,7 +79,7 @@ hit.trafficType = definition.trafficType;
 hit.sourceType = definition.sourceType;
 hit.directTimeslot = definition.directTimeslot;
 hit.firstSymbolIndex = firstSymbolIndex;
-hit.syncTimeSec = (firstSymbolIndex - 1) / 4800;
+hit.syncTimeSec = timingPhaseSec + (firstSymbolIndex - 1) / 4800;
 hit.softCorrelation = softCorrelation;
 hit.syncBitErrors = syncBitErrors;
 hit.localOffsetHz = localOffsetHz;
@@ -101,13 +104,15 @@ end
 
 slotType = verifyDataSlotType(softSymbolsHz, firstSymbolIndex, localOffsetHz, frequencyStepHz);
 hit.validationType = 'golay_20_8_slot_type';
-hit.validationPassed = slotType.valid;
+hit.validationPassed = slotType.valid && slotType.correctedBitCount <= maximumSlotTypeBitErrors;
 hit.validationErrorCount = slotType.correctedBitCount;
 hit.colourCode = slotType.colourCode;
 hit.dataType = slotType.dataType;
 hit.dataTypeName = slotType.dataTypeName;
-if slotType.valid
+if hit.validationPassed
     hit.reason = 'dmr_data_sync_and_slot_type_verified';
+elseif slotType.valid
+    hit.reason = 'slot_type_correction_limit_exceeded';
 else
     hit.reason = 'slot_type_golay_or_data_type_validation_failed';
 end

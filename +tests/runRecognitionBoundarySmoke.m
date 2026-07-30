@@ -1,5 +1,5 @@
 function result = runRecognitionBoundarySmoke()
-%RUNRECOGNITIONBOUNDARYSMOKE 验证无协议同步的窄带信号保持UNKNOWN。
+%RUNRECOGNITIONBOUNDARYSMOKE 验证UNKNOWN边界和99%净功率占用带宽。
 %
 % 输入是一条96 kS/s单音窄带IQ。五种识别器可以运行并细化
 % 信道参数，但没有协议验证通过时不得确认制式或生成DSD输入流。
@@ -29,28 +29,44 @@ assert(~isfield(identification, 'probeResults'));
 assert(~isfield(identification, 'framePeriodSec'));
 assert(~isfield(identification, 'modulationFamily'));
 
+% 8 kHz周期扫频模拟已知平坦占用带宽，两侧再加入超过噪声门限但总功率
+% 很小的离散杂散。99%净功率带宽应保留主谱，不能退回最外侧频点跨度。
+knownOccupiedBandwidthHz = 8e3;
+bandwidthProbeIq = makeBandwidthProbe(sampleRateHz, 0.50, knownOccupiedBandwidthHz);
+bandwidthEstimate = wbsr.recognition.estimateChannelParameters(bandwidthProbeIq, sampleRateHz, 18e3, ...
+    cfg.recognition.channelEstimate.frameOverlapRatio);
+assert(abs(bandwidthEstimate.centerFrequencyOffsetHz) < 150);
+assert(abs(bandwidthEstimate.estimatedBandwidthHz - knownOccupiedBandwidthHz) < 250);
+assert(bandwidthEstimate.frameOverlapRatio == 0.2);
+assert(bandwidthEstimate.frameCount == 14);
+assert(strcmp(bandwidthEstimate.method, 'welch_noise_subtracted_99_percent_obw'));
+
 dsdStream = wbsr.dsd.makeInputStream(channelizedSignal, identification);
 assert(~dsdStream.ready);
 assert(strcmp(dsdStream.reason, 'no_protocol_validation'));
 assert(isempty(dsdStream.samples));
 
-% 未确认流必须在外部程序检查和输出目录创建之前停止。
-neoConfig.appImagePath = fullfile(tempdir, 'wbsr_missing_dsd_neo.AppImage');
-neoConfig.outputRoot = tempname;
-neoConfig.audioOutput = 'null';
-[neoResults, neoReport] = wbsr.dsd.decodeWithNeo(dsdStream, neoConfig);
-assert(strcmp(neoResults.status, 'skipped'));
-assert(strcmp(neoResults.reason, 'no_protocol_validation'));
-assert(neoReport.startedCount == 0);
-assert(neoReport.skippedCount == 1);
-assert(isempty(neoReport.runDirectory));
-assert(~isfolder(neoConfig.outputRoot));
+% 未确认流必须在FME程序检查和输出目录创建之前停止。
+dsdConfig = makeDsdConfig(tempname);
+fmeConfig.executablePath = fullfile(tempdir, 'wbsr_missing_dsd_fme');
+[decoderResults, decoderReport] = wbsr.dsd.decode(dsdStream, dsdConfig, fmeConfig);
+assert(strcmp(decoderResults.status, 'skipped'));
+assert(strcmp(decoderResults.reason, 'no_protocol_validation'));
+assert(decoderReport.startedCount == 0);
+assert(decoderReport.skippedCount == 1);
+assert(isempty(decoderReport.runDirectory));
+assert(~isfolder(dsdConfig.outputRoot));
 
 result.passed = true;
 result.status = identification.status;
 result.standard = identification.standard;
 result.estimatedCarrierRfFrequencyHz = identification.estimatedCarrierRfFrequencyHz;
 result.refinedEstimatedBandwidthHz = identification.refinedEstimatedBandwidthHz;
+result.knownOccupiedBandwidthHz = bandwidthEstimate.estimatedBandwidthHz;
+end
+
+function dsdConfig = makeDsdConfig(outputRoot)
+dsdConfig.outputRoot = outputRoot;
 end
 
 function signal = makeChannelizedSignal(iq, sampleRateHz)
@@ -67,4 +83,17 @@ signal.sourceSampleEnd = uint64(numel(iq));
 signal.outputSampleCount = uint64(numel(iq));
 signal.durationSec = numel(iq) / sampleRateHz;
 signal.decimationFactor = 1;
+end
+
+function iq = makeBandwidthProbe(sampleRateHz, durationSec, occupiedBandwidthHz)
+sampleCount = round(sampleRateHz * durationSec);
+sampleTimeSec = (0:sampleCount - 1).' / sampleRateHz;
+sweepPeriodSec = 0.05;
+instantaneousFrequencyHz = -occupiedBandwidthHz / 2 + occupiedBandwidthHz * mod(sampleTimeSec, sweepPeriodSec) / sweepPeriodSec;
+phaseRad = 2 * pi * cumsum(instantaneousFrequencyHz) / sampleRateHz;
+
+rng(8);
+noiseIq = 0.003 * (randn(sampleCount, 1) + 1j * randn(sampleCount, 1));
+spurIq = 0.03 * exp(1j * 2 * pi * 12e3 * sampleTimeSec) + 0.03 * exp(-1j * 2 * pi * 12e3 * sampleTimeSec);
+iq = exp(1j * phaseRad) + spurIq + noiseIq;
 end

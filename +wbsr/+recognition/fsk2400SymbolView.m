@@ -4,7 +4,7 @@ function symbolView = fsk2400SymbolView(iq, inputSampleRateHz, frequencyOffsetHz
 % iq是完整时间范围的complex IQ，frequencyOffsetHz相对该IQ的0 Hz。
 % softFrequencyDeviationHz每行对应一个恢复符号，单位仍为Hz。
 
-frontend = wbsr.recognition.fskDiscriminator(iq, inputSampleRateHz, frequencyOffsetHz, lowpassCutoffHz, nominalOuterDeviationHz);
+frontend = wbsr.recognition.fskDiscriminator(iq, inputSampleRateHz, frequencyOffsetHz, lowpassCutoffHz);
 symbolRateHz = 2400;
 discriminatorSamplesPerSymbol = frontend.sampleRateHz / symbolRateHz;
 nominalFrequencyStepHz = nominalOuterDeviationHz / 3;

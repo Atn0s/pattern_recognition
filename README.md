@@ -11,7 +11,7 @@
 快速频率优先链路：
 
 ```text
-整段Welch PSD -> 频率候选 -> Direct DDC -> 五制式协议验证 -> DSD-Neo
+整段Welch PSD -> 频率候选 -> Direct DDC -> 五制式协议验证 -> DSD-FME
 ```
 
 MATLAB 会弹出两个窗口：主窗口显示原始功率、CFAR 门限余量和逐帧 Region；
@@ -64,10 +64,11 @@ run('examples/preview_psd_ddc.m');
 只用于显示顺序，不限制处理范围。
 
 旧的调制家族门控、同步重复/帧周期评分和跨制式置信度分类器已经删除。DMR、
-P25 Phase 1和NXDN96共用4.8 ksymbol/s软符号流，dPMR使用2.4 ksymbol/s，
-TETRA DMO直接恢复pi/4-DQPSK差分相位。每种制式都要通过自己的同步与最短
-协议校验。DMR、P25、dPMR和NXDN96确认后生成48 kHz单声道int16鉴频流并交给
-DSD-Neo；TETRA DMO确认后只输出SCH/S参数，不生成DSD流。
+P25 Phase 1和NXDN96共用4.8 ksymbol/s固定10相位组，dPMR使用独立的
+2.4 ksymbol/s定时恢复，TETRA DMO直接恢复pi/4-DQPSK差分相位。每种制式
+都要通过自己的同步与最短协议校验。DMR、P25、dPMR和NXDN96确认后生成
+48 kHz单声道int16鉴频流；四种制式统一交给DSD-FME。TETRA DMO确认后只
+输出SCH/S参数，不生成DSD流。
 
 精密链路也可以直接调用：
 
@@ -93,7 +94,9 @@ cfg = wbsr.defaultConfig();
 第一部分的逐步实现顺序、阶段 Gate 和变更回归检查表见
 [宽带潜在信号发现、确认与提取落地流程](docs/implementation/第一部分_宽带潜在信号发现确认与提取落地流程.md)。
 
-当前快速链路的实际入口、输出和实测结果见
+当前快速链路的工作流程、代码位置、配置、输出、测试和已知问题见
+[快速识别链路说明](docs/implementation/快速识别链路完整说明.md)；逐次实验、
+CH9364 镜像诊断和后端对照记录见
 [快速 PSD 与选择性信道化链路](docs/implementation/快速PSD与选择性信道化链路.md)。
 
 预研阶段默认优先使用已安装的 MathWorks 官方工具箱。当前代码可替代位置、参考实现

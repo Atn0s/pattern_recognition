@@ -15,6 +15,8 @@ assert(identification.protocolParameters.lichValue == expectedLichValue);
 assert(strcmp(identification.protocolParameters.rfChannelType, 'RDCH'));
 assert(strcmp(identification.protocolParameters.functionalChannel, 'SACCH'));
 assert(identification.protocolParameters.ran == expectedRan);
+assert(strcmp(identification.protocolParameters.timingRecoveryMethod, 'fixed_integer_phase_bank'));
+assert(identification.protocolParameters.timingPhaseCount == 10);
 
 dsdStream = wbsr.dsd.makeInputStream(channelizedSignal, identification);
 assert(dsdStream.ready);

@@ -1,5 +1,5 @@
 function result = runDpmrRecognitionSmoke()
-%RUNDPMRRECOGNITIONSMOKE 验证dPMR FS2、CCH保护块和DSD输入边界。
+%RUNDPMRRECOGNITIONSMOKE 验证dPMR双极性、CCH保护块和DSD输入边界。
 
 cfg = wbsr.defaultConfig();
 expectedFrameNumber = 2;
@@ -15,12 +15,32 @@ assert(strcmp(identification.validationType, 'CRC7_CCH'));
 assert(identification.protocolParameters.frameNumber == expectedFrameNumber);
 assert(identification.protocolParameters.communicationMode == expectedCommunicationMode);
 assert(identification.protocolParameters.communicationFormat == expectedCommunicationFormat);
+assert(~identification.protocolParameters.polarityInverted);
 
 dsdStream = wbsr.dsd.makeInputStream(channelizedSignal, identification);
 assert(dsdStream.ready);
 assert(dsdStream.directPcmCompatible);
 assert(dsdStream.sampleRateHz == 48e3);
 assert(isa(dsdStream.samples, 'int16'));
+assert(~dsdStream.polarityInverted);
+
+% 共轭会反转FM鉴频方向，但不改变协议bit。该输入覆盖实际dPMR参考源
+% 的极性约定，并确认极性状态能够到达DSD适配边界。
+invertedChannelizedSignal = channelizedSignal;
+invertedChannelizedSignal.iq = conj(channelizedSignal.iq);
+invertedIdentification = wbsr.recognition.identifyChannelizedSignal(invertedChannelizedSignal, cfg.recognition);
+
+assert(strcmp(invertedIdentification.status, 'confirmed'));
+assert(strcmp(invertedIdentification.standard, 'dPMR'));
+assert(strcmp(invertedIdentification.syncType, 'FS2'));
+assert(invertedIdentification.protocolParameters.frameNumber == expectedFrameNumber);
+assert(invertedIdentification.protocolParameters.communicationMode == expectedCommunicationMode);
+assert(invertedIdentification.protocolParameters.communicationFormat == expectedCommunicationFormat);
+assert(invertedIdentification.protocolParameters.polarityInverted);
+
+invertedDsdStream = wbsr.dsd.makeInputStream(invertedChannelizedSignal, invertedIdentification);
+assert(invertedDsdStream.ready);
+assert(invertedDsdStream.polarityInverted);
 
 informationBits = integerToBits(hex2dec('A5'), 8);
 codewordBits = wbsr.recognition.dpmr.hamming12_8Encode(informationBits);
@@ -35,6 +55,7 @@ result.syncType = identification.syncType;
 result.frameNumber = identification.protocolParameters.frameNumber;
 result.communicationMode = identification.protocolParameters.communicationMode;
 result.dsdSampleRateHz = dsdStream.sampleRateHz;
+result.invertedPolarityConfirmed = invertedIdentification.protocolParameters.polarityInverted;
 end
 
 function signal = synthesizeDpmrChannel(frameNumber, communicationMode, communicationFormat)

@@ -1,4 +1,4 @@
-function frontend = fskDiscriminator(iq, inputSampleRateHz, frequencyOffsetHz, cutoffHz, nominalDeviationHz)
+function frontend = fskDiscriminator(iq, inputSampleRateHz, frequencyOffsetHz, cutoffHz)
 %FSKDISCRIMINATOR 生成可供多个 4FSK 同步探针共用的鉴频波形。
 %
 % 因果 FIR、相邻 IQ 鉴频和一阶 DC blocker 都可直接改写成有状态的
@@ -27,12 +27,10 @@ frequencyDeviationHz = filter([1, -1], [1, -dcBlockerPole], frequencyDeviationHz
 
 frontend.sampleRateHz = outputSampleRateHz;
 frontend.frequencyDeviationHz = frequencyDeviationHz;
-frontend.normalizedLevels = 3 * frequencyDeviationHz / nominalDeviationHz;
 frontend.resampleUp = resampleUp;
 frontend.resampleDown = resampleDown;
 frontend.filterTapCount = filterTapCount;
 frontend.cutoffHz = cutoffHz;
-frontend.nominalDeviationHz = nominalDeviationHz;
 end
 
 function [up, down] = rationalRate(outputSampleRateHz, inputSampleRateHz)

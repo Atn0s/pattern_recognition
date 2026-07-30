@@ -33,7 +33,8 @@ else
     end
     syncHits = repmat(emptySyncHit(), numel(candidateStarts), 1);
     for candidateIndex = 1:numel(candidateStarts)
-        syncHits(candidateIndex) = verifySyncCandidate(softSymbolsHz, candidateStarts(candidateIndex), candidateScores(candidateIndex), protocol, receiverConfig);
+        syncHits(candidateIndex) = verifySyncCandidate(softSymbolsHz, symbolView.timingPhaseSec, ...
+            candidateStarts(candidateIndex), candidateScores(candidateIndex), protocol, receiverConfig);
     end
 end
 
@@ -43,7 +44,7 @@ searchReport.verifiedSyncCount = nnz([syncHits.validationPassed]);
 searchReport.maximumSyncCorrelation = maximumSyncCorrelation;
 end
 
-function hit = verifySyncCandidate(softSymbolsHz, firstSymbolIndex, softCorrelation, protocol, receiverConfig)
+function hit = verifySyncCandidate(softSymbolsHz, timingPhaseSec, firstSymbolIndex, softCorrelation, protocol, receiverConfig)
 measuredSyncHz = softSymbolsHz(firstSymbolIndex:firstSymbolIndex + 9);
 fitMatrix = [ones(10, 1), protocol.frameSyncLevels];
 fitParameters = fitMatrix \ measuredSyncHz;
@@ -55,7 +56,7 @@ syncBitErrors = nnz(hardSyncBits ~= protocol.frameSyncBits);
 
 hit = emptySyncHit();
 hit.firstSymbolIndex = firstSymbolIndex;
-hit.syncTimeSec = (firstSymbolIndex - 1) / protocol.symbolRateHz;
+hit.syncTimeSec = timingPhaseSec + (firstSymbolIndex - 1) / protocol.symbolRateHz;
 hit.softCorrelation = softCorrelation;
 hit.syncBitErrors = syncBitErrors;
 hit.localOffsetHz = localOffsetHz;

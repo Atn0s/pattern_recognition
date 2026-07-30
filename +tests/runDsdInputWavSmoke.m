@@ -1,8 +1,8 @@
 function result = runDsdInputWavSmoke()
 %RUNDSDINPUTWAVSMOKE 验证 DSD 内存流写出的 WAV 物理格式。
 %
-% 该测试不启动外部 DSD-Neo，只确认适配边界是 48 kHz、单声道、
-% 16-bit PCM，避免环境中的 AppImage 路径影响普通算法回归。
+% 该测试不启动外部DSD后端，只确认FME输入适配边界是
+% 48 kHz、单声道、16-bit PCM，避免外部程序路径影响普通算法回归。
 
 outputDirectory = tempname;
 mkdir(outputDirectory);

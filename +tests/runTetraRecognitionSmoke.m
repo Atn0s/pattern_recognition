@@ -19,23 +19,26 @@ dsdStream = wbsr.dsd.makeInputStream(channelizedSignal, identification);
 assert(~dsdStream.ready);
 assert(~dsdStream.directPcmCompatible);
 assert(isempty(dsdStream.samples));
-assert(strcmp(dsdStream.reason, 'tetra_dmo_has_no_dsd_neo_decoder'));
+assert(strcmp(dsdStream.reason, 'tetra_dmo_has_no_dsd_decoder'));
 
-neoConfig.appImagePath = fullfile(tempdir, 'wbsr_missing_dsd_neo.AppImage');
-neoConfig.outputRoot = tempname;
-neoConfig.audioOutput = 'null';
-[neoResults, neoReport] = wbsr.dsd.decodeWithNeo(dsdStream, neoConfig);
-assert(strcmp(neoResults.status, 'skipped'));
-assert(strcmp(neoResults.reason, 'tetra_dmo_has_no_dsd_neo_decoder'));
-assert(neoReport.startedCount == 0);
-assert(isempty(neoReport.runDirectory));
-assert(~isfolder(neoConfig.outputRoot));
+dsdConfig = makeDsdConfig(tempname);
+fmeConfig.executablePath = fullfile(tempdir, 'wbsr_missing_dsd_fme');
+[decoderResults, decoderReport] = wbsr.dsd.decode(dsdStream, dsdConfig, fmeConfig);
+assert(strcmp(decoderResults.status, 'skipped'));
+assert(strcmp(decoderResults.reason, 'tetra_dmo_has_no_dsd_decoder'));
+assert(decoderReport.startedCount == 0);
+assert(isempty(decoderReport.runDirectory));
+assert(~isfolder(dsdConfig.outputRoot));
 
 result.passed = true;
 result.systemCode = identification.protocolParameters.systemCode;
 result.slotNumber = identification.protocolParameters.slotNumber;
 result.frameNumber = identification.protocolParameters.frameNumber;
 result.dsdStreamReady = dsdStream.ready;
+end
+
+function dsdConfig = makeDsdConfig(outputRoot)
+dsdConfig.outputRoot = outputRoot;
 end
 
 function signal = synthesizeTetraDmoChannel(slotNumber, frameNumber)

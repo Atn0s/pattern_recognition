@@ -1,12 +1,14 @@
-function estimate = estimateChannelParameters(iq, sampleRateHz, searchHalfWidthHz)
+function estimate = estimateChannelParameters(iq, sampleRateHz, searchHalfWidthHz, frameOverlapRatio)
 %ESTIMATECHANNELPARAMETERS 在已提取窄带内细化载频和占用带宽。
 %
 % Direct DDC 的中心来自宽带粗 PSD。这里利用窄带较细的 Welch PSD
-% 对高于局部底噪的净功率求质心，得到后续鉴频使用的残余频偏。
+% 对高于局部底噪的净功率求质心，并按99%净信号功率计算占用带宽。
+% frameOverlapRatio是相邻Welch Frame重复使用的样点比例，只影响
+% 参数估计的平均次数，不改变NFFT、频率分辨率或DDC输出。
 
 nfft = min(4096, 2 ^ floor(log2(numel(iq))));
 analysisWindow = hann(nfft, 'periodic');
-overlapSamples = round(0.5 * nfft);
+overlapSamples = round(frameOverlapRatio * nfft);
 [~, frequencyOffsetHz, ~, powerLinearByFrame] = spectrogram(double(iq), analysisWindow, overlapSamples, nfft, sampleRateHz, 'centered', 'psd');
 averagePowerLinear = mean(powerLinearByFrame, 2);
 searchMask = abs(frequencyOffsetHz) <= searchHalfWidthHz;
@@ -17,11 +19,16 @@ floorPowerLinear = localQuantile(averagePowerLinear(searchMask), 0.20);
 occupiedMask = searchMask & averagePowerLinear >= 2 * floorPowerLinear;
 
 if nnz(occupiedMask) >= 2
-    excessPowerLinear = max(averagePowerLinear(occupiedMask) - floorPowerLinear, 0);
-    occupiedFrequencyHz = frequencyOffsetHz(occupiedMask);
-    centerFrequencyOffsetHz = sum(occupiedFrequencyHz .* excessPowerLinear) / sum(excessPowerLinear);
-    estimatedBandwidthHz = occupiedFrequencyHz(end) - occupiedFrequencyHz(1) + sampleRateHz / nfft;
-    method = 'welch_excess_power_centroid';
+    % 固定搜索窗内总会残留少量噪声尖峰。先扣除噪声底并保留达到检测
+    % 门限的频点，再用官方obw积分99%净信号功率，避免由最外侧孤立
+    % 频点把带宽错误扩展到整个搜索窗。
+    excessPowerDensityLinear = zeros(size(averagePowerLinear));
+    excessPowerDensityLinear(occupiedMask) = averagePowerLinear(occupiedMask) - floorPowerLinear;
+    centerFrequencyOffsetHz = sum(frequencyOffsetHz .* excessPowerDensityLinear) / sum(excessPowerDensityLinear);
+
+    occupiedPowerPercent = 99;
+    estimatedBandwidthHz = obw(excessPowerDensityLinear(searchMask), frequencyOffsetHz(searchMask), [], occupiedPowerPercent);
+    method = 'welch_noise_subtracted_99_percent_obw';
 else
     peakSearchPower = averagePowerLinear;
     peakSearchPower(~searchMask) = 0;
@@ -35,6 +42,8 @@ estimate.centerFrequencyOffsetHz = centerFrequencyOffsetHz;
 estimate.estimatedBandwidthHz = estimatedBandwidthHz;
 estimate.frequencyBinSpacingHz = sampleRateHz / nfft;
 estimate.floorPowerDb = pow2db(max(floorPowerLinear, realmin));
+estimate.frameOverlapRatio = frameOverlapRatio;
+estimate.frameCount = size(powerLinearByFrame, 2);
 estimate.method = method;
 end
 
