@@ -1,104 +1,124 @@
 # WBSR MATLAB prototype
 
-仓库现在保留两条互不影响的入口。
-
-精密时频链路：
-
-```text
-增量读取 BVSP/CH9364/RAWIQ -> 粗 STFT -> 一维 CFAR -> 逐帧 Region -> CandidateTracker
-```
-
-快速频率优先链路：
+本仓库实现宽带 IQ 文件中的候选发现、信道化、五制式快速确认和 DSD-FME
+语音解码。当前正式链路为：
 
 ```text
-整段Welch PSD -> 频率候选 -> Direct DDC -> 五制式协议验证 -> DSD-FME
+BVSP / CH9364 DAT / RAWIQ
+  -> 第一遍：整段 Welch 平均 PSD
+  -> 频率候选
+  -> 第二遍：全部候选 Direct DDC
+  -> 载频、频偏和 99% 占用带宽估计
+  -> DMR / P25 Phase 1 / dPMR / NXDN96 / TETRA DMO 协议验证
+  -> 四种 4FSK 制式生成鉴频 WAV 并调用 DSD-FME
 ```
 
-MATLAB 会弹出两个窗口：主窗口显示原始功率、CFAR 门限余量和逐帧 Region；
-Tracker 时间线窗口让每条已确认 Track 独占一行，避免全带宽 RF 纵轴压缩轨迹。
-NoiseModel 目前不参与 CFAR 或 Region 判决，已从预览主流程旁路；模块和独立回归
-测试仍保留，等后续确实需要长期背景或 SNR 估计时再接回。
+早期的粗 STFT、CFAR、Region、Tracker 和 NoiseModel 实验链路已经退出项目，
+不再作为可运行入口或后续实现基础。
 
-当前粗频谱使用 Signal Processing Toolbox 的周期 Hann 窗和 `spectrogram`。默认
-20% Frame 重叠，Chunk 只负责分批读取，不跳过中间样点。
-
-当前 Region 使用官方 `imclose` 填补同一 Frame 频率方向上的单 bin 缺口，再用
-`bwconncomp` 合并连续 frequency bin。Tracker 使用官方
-`assignDetectionsToTracks` 关联相邻 Frame，并允许已确认轨迹跨越 TDMA 空档。
-合格 Track 仍是粗候选，镜像去重、局部确认、DDC、PFB 和制式识别尚未实现。
-
-在 MATLAB 中运行：
+## 快速运行
 
 ```matlab
 cd('/home/lzkj/lzkj_workspace/pattern_recognition');
 startup;
-run('examples/preview_bvsp.m');
-```
-
-快速链路使用独立入口，不会改变上述预览：
-
-```matlab
 run('examples/preview_psd_ddc.m');
 ```
 
-该入口默认读取：
+示例默认读取采集程序生成的文件：
 
 ```text
 /home/lzkj/lzkj_workspace/capture/ch9364Capture.dat
 ```
 
-因此每次采集正常结束后，可以直接重新运行入口，不需要复制或重命名文件。不要在
-采集程序仍在写入文件时启动分析，否则文件头声明的长度可能尚未与实际数据一致。
+需要分析其他文件时，修改
+[`examples/preview_psd_ddc.m`](examples/preview_psd_ddc.m) 中的 `sourcePath`。
+不要在采集程序仍在写文件时启动分析。
 
-采集软件自动生成的二进制 `ch9364Capture.dat` 和 GUI 手动保存的十进制
-`Ch9364_...dat` 都可以直接传给两个 pipeline 入口。文本文件必须保留原文件名，
-因为采样率、中心频率、模拟带宽和样点数都由文件名恢复。两种 CH9364 输入
-均按 2048 缩放；普通 BVSP CI16 仍按 32768 缩放。
-
-无头 CI16 `.rawiq` 也可以直接传给两个入口，但必须同时保留同名
-`.rawiq.json` 清单。清单声明 `ci16_le_interleaved_iq`、采样率、中心频率和
-复数 sample 数；未声明模拟带宽时默认使用数字采样带宽。
-
-它依次弹出整段平均PSD、一个详细候选的窄带时频图以及全部候选的识别结果表。
-所有超过PSD门限并满足最小频率间隔的候选都会进入DDC和协议识别；功率排名
-只用于显示顺序，不限制处理范围。
-
-旧的调制家族门控、同步重复/帧周期评分和跨制式置信度分类器已经删除。DMR、
-P25 Phase 1和NXDN96共用4.8 ksymbol/s固定10相位组，dPMR使用独立的
-2.4 ksymbol/s定时恢复，TETRA DMO直接恢复pi/4-DQPSK差分相位。每种制式
-都要通过自己的同步与最短协议校验。DMR、P25、dPMR和NXDN96确认后生成
-48 kHz单声道int16鉴频流；四种制式统一交给DSD-FME。TETRA DMO确认后只
-输出SCH/S参数，不生成DSD流。
-
-精密链路也可以直接调用：
+只调用库而不启动外部解码器：
 
 ```matlab
 cfg = wbsr.defaultConfig();
-[overview, report] = wbsr.pipeline.previewFile( ...
-    '/home/lzkj/lzkj_workspace/DMR_signal/1.bvsp', ...
-    cfg);
+cfg.display.showFigure = false;
+
+[frequencySearch, channelizedSignals, identifications, dsdStreams, report] = ...
+    wbsr.pipeline.previewPsdRecognitionFile(sourcePath, cfg);
 ```
 
-默认只弹出窗口，不保存图片。需要保存主窗口时再显式传入：
+随后可显式调用：
 
 ```matlab
-[overview, report] = wbsr.pipeline.previewFile( ...
-    '/home/lzkj/lzkj_workspace/DMR_signal/1.bvsp', ...
-    cfg, ...
-    fullfile(pwd, 'artifacts', 'previews', ...
-        '1_coarse_stft.png'));
+[decoderResults, decoderReport] = wbsr.dsd.decode( ...
+    dsdStreams, cfg.dsd, cfg.dsdFme);
 ```
 
-设计基线见 [整体架构设计](docs/architecture/整体架构设计.md)。
+## 输入格式
 
-第一部分的逐步实现顺序、阶段 Gate 和变更回归检查表见
-[宽带潜在信号发现、确认与提取落地流程](docs/implementation/第一部分_宽带潜在信号发现确认与提取落地流程.md)。
+| 输入 | 数据格式 | 元数据来源 |
+|---|---|---|
+| `.bvsp` | 112 字节头 + CI16 小端交织 IQ | 文件头 |
+| CH9364 二进制 `.dat` | 112 字节头 + 低 12 bit 有效 IQ | 文件头 |
+| CH9364 文本 `.dat` | 有符号十进制 I/Q | `capture.m` 生成的文件名 |
+| `.rawiq` | 无头 CI16 小端交织 IQ | 同名 `.rawiq.json` |
 
-当前快速链路的工作流程、代码位置、配置、输出、测试和已知问题见
-[快速识别链路说明](docs/implementation/快速识别链路完整说明.md)；逐次实验、
-CH9364 镜像诊断和后端对照记录见
-[快速 PSD 与选择性信道化链路](docs/implementation/快速PSD与选择性信道化链路.md)。
+BVSP 和 RAWIQ 按 32768 归一化；两种 CH9364 输入按 2048 归一化。下游统一
+接收 `complex single` IQ。
 
-预研阶段默认优先使用已安装的 MathWorks 官方工具箱。当前代码可替代位置、参考实现
-和 Parallel Computing Toolbox 使用边界见
-[MATLAB 工具箱使用与替代审计](docs/architecture/MATLAB工具箱使用与替代审计.md)。
+## 主要输出
+
+- `frequencySearch`：整段平均 PSD、搜索底、门限和候选列表；
+- `channelizedSignals(k)`：第 `k` 个候选的完整窄带复数 IQ；
+- `identifications(k)`：载频、带宽、制式、同步和最短协议验证结果；
+- `dsdStreams(k)`：确认后的 48 kHz 单声道 `int16` 鉴频流；
+- `decoderResults(k)`：DSD-FME 输入、语音、日志和执行状态；
+- `report`：PSD、DDC、识别和资源统计。
+
+识别结果只在协议证据通过时输出 `confirmed`。没有验证器通过时输出
+`unknown`；多个验证器同时通过时输出 `ambiguous`。
+
+## 依赖
+
+正式 MATLAB 链路需要：
+
+- MATLAB；
+- Signal Processing Toolbox；
+- DSP System Toolbox；
+- Communications Toolbox。
+
+语音解码另外需要 DSD-FME，默认路径为：
+
+```text
+/usr/local/bin/dsd-fme
+```
+
+TETRA DMO 当前只确认制式并输出 SCH/S 参数，不生成 DSD 输入。
+
+## 测试
+
+```matlab
+startup;
+results = tests.runAll();
+```
+
+当前包含 14 项回归，覆盖输入、PSD、Direct DDC、五制式协议确认、边界决策、
+多候选处理和 DSD-FME 适配器。修改 MATLAB 文件后还应运行：
+
+```matlab
+checkcode('修改的文件.m', '-id')
+```
+
+## 文档
+
+- [项目总结](docs/项目总结.md)
+- [整体架构设计](docs/architecture/整体架构设计.md)
+- [快速识别链路完整说明](docs/implementation/快速识别链路完整说明.md)
+- [五制式快速识别分类方案](docs/architecture/五制式快速识别分类方案.md)
+- [快速 PSD 与选择性信道化链路验收记录](docs/implementation/快速PSD与选择性信道化链路.md)
+- [MATLAB 工具箱使用与替代审计](docs/architecture/MATLAB工具箱使用与替代审计.md)
+- [MATLAB 原型代码规范](docs/development/代码规范.md)
+
+## 当前边界
+
+这是离线快速识别原型，不是完整协议栈或实时接收机。当前不解析完整业务 PDU，
+不输出 TETRA 语音，不对共轭镜像和非线性产物做前置去重，也没有统一完成低信噪比、
+时钟偏差、衰落和同频叠加标定。详细边界见
+[项目总结](docs/项目总结.md)。

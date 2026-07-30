@@ -3,10 +3,9 @@ projectRoot = fileparts(fileparts(mfilename('fullpath')));
 addpath(projectRoot);
 
 % sourcePath 指向 capture.m 完成一次采集后写出的完整二进制 IQ 文件。
-% 两遍都按 Chunk 顺序读取，不会把 61.44 MS/s 的原始宽带 IQ 一次性载入内存。
-% sourcePath = '/home/lzkj/lzkj_workspace/capture/ch9364Capture.dat';
+sourcePath = '/home/lzkj/lzkj_workspace/capture/ch9364Capture.dat';
 % 使用五载波合成RAWIQ时，将上一行替换为下一行；同名JSON清单会自动读取。
-sourcePath = '/home/lzkj/lzkj_workspace/matlab_docs/signal_data/synthesized_5sync_2.5MHz.rawiq';
+% sourcePath = '/home/lzkj/lzkj_workspace/matlab_docs/signal_data/synthesized_5sync_2.5MHz.rawiq';
 
 cfg = wbsr.defaultConfig();
 

@@ -8,8 +8,8 @@ frequencyOffsetHz = wholeFilePsd.frequencyOffsetHz;
 searchHalfBandwidthHz = capture.analogBandwidthHz / 2 - searchConfig.edgeGuardWidthHz;
 searchFrequencyMask = abs(frequencyOffsetHz) <= searchHalfBandwidthHz & abs(frequencyOffsetHz) >= searchConfig.dcGuardHalfWidthHz;
 
-% 全带宽有效 bin 的中值是当前快速能量检测的统一参考底。它复现旧
-% PSD 扫描的简单判据，暂不引入 NoiseModel、CFAR 或时间跟踪。
+% 全带宽有效bin的中值是频率优先搜索的统一参考底。该判据只保留
+% 一维平均PSD，因此不会把显示或时间状态引入正式识别路径。
 searchFloorDb = median(wholeFilePsd.averagePowerDb(searchFrequencyMask));
 powerAboveFloorDb = wholeFilePsd.averagePowerDb - searchFloorDb;
 peakSearchValuesDb = powerAboveFloorDb;

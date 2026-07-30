@@ -7,7 +7,7 @@ if nargin < 3
     sourceSampleCount = capture.sampleCount;
 end
 
-% Chunk 大小只决定每次 fread 的批量，不改变后续 STFT Frame 的位置。
+% Chunk大小只决定每次fread的批量，不改变后续Welch frame位置。
 chunkSampleCount = round(capture.sampleRateHz * ioConfig.chunkDurationSec);
 
 fileId = fopen(capture.sourcePath, 'rb', capture.byteOrder);

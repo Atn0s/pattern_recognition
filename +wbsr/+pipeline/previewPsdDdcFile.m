@@ -2,8 +2,8 @@ function [frequencySearch, channelizedSignal, report] = previewPsdDdcFile(source
 %PREVIEWPSDDDCFILE 用两遍式快速频率搜索提取一个完整时长的窄带候选。
 %
 % 第一遍只累积整段录制的平均 PSD 并形成候选频带；第二遍重新读取
-% 文件，只对选中候选执行 Direct DDC。现有 CFAR/Region/Tracker 链路
-% 不参与本函数。
+% 文件，只对选中候选执行 Direct DDC。本函数用于单候选诊断，正式
+% 识别入口会处理全部过门限候选。
 
 if nargin < 2
     cfg = wbsr.defaultConfig();
