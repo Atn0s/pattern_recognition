@@ -45,12 +45,11 @@ stopband attenuation         80 dB
 
 ## 2. 五载波 RAWIQ
 
-输入：
+输入数据属于外部验收样本，不随仓库提交。将`<sampleRoot>`替换为样本所在目录：
 
 ```text
-/home/lzkj/lzkj_workspace/matlab_docs/signal_data/
-  synthesized_5sync_2.5MHz.rawiq
-  synthesized_5sync_2.5MHz.rawiq.json
+<sampleRoot>/synthesized_5sync_2.5MHz.rawiq
+<sampleRoot>/synthesized_5sync_2.5MHz.rawiq.json
 ```
 
 元数据：

@@ -108,9 +108,9 @@ checkcode('修改的文件.m', '-id')
 
 ## 文档
 
-- [项目设计文档](docs/项目设计文档.md)
 - [项目总结](docs/项目总结.md)
 - [整体架构设计](docs/architecture/整体架构设计.md)
+- [连续采集与解码联动](docs/implementation/连续采集与解码联动.md)
 - [快速识别链路完整说明](docs/implementation/快速识别链路完整说明.md)
 - [五制式快速识别分类方案](docs/architecture/五制式快速识别分类方案.md)
 - [快速 PSD 与选择性信道化链路验收记录](docs/implementation/快速PSD与选择性信道化链路.md)
