@@ -51,6 +51,8 @@ cfg.search.edgeGuardWidthHz = 2e3;
 cfg.frequencySearch.minimumPowerAboveFloorDb = 10;
 cfg.frequencySearch.maximumCandidateCount = 1;
 cfg.display.showFigure = false;
+cfg.display.showCaptureDecodeSummary = false;
+cfg.dsd.keepIntermediateFiles = false;
 cfg.runtime.printProgress = false;
 cfg.runtime.captureQueuePollIntervalSec = 0.02;
 cfg.dsdFme.executablePath = fakeFmePath;
@@ -70,10 +72,42 @@ assert(runReport.decoderFailedCount == 0);
 assert(runReport.decodedPackageCount == requestedPackageCount);
 assert(runReport.decodedAudioCount == requestedPackageCount);
 assert(isfile(runReport.reportPath));
-assert(isfile(runReport.decode.reportPath));
+assert(isempty(runReport.capture.reportPath));
+assert(isempty(runReport.decode.reportPath));
+assert(~runReport.intermediateFilesKept);
+assert(runReport.cleanup.enabled);
+assert(~runReport.summaryFigureWasDisplayed);
+assert(runReport.summaryDisplay.summaryWindowCount == 0);
+assert(runReport.summaryDisplay.spectrumWindowCount == 0);
 assert(isempty(dir(fullfile(runReport.sequenceDirectory, '*.part'))));
+assert(numel(dir(fullfile(runReport.sequenceDirectory, '*.dat'))) == requestedPackageCount);
+assert(isempty(dir(fullfile(runReport.sequenceDirectory, '*.dat.report.mat'))));
+assert(~isfolder(fullfile(runReport.sequenceDirectory, 'decoder_output')));
+assert(~isfolder(fullfile(runReport.sequenceDirectory, 'decode_reports')));
+assert(~isfile(fullfile(runReport.sequenceDirectory, 'sequence_report.mat')));
+assert(~isfile(fullfile(runReport.sequenceDirectory, 'decode_sequence_report.mat')));
+
+presentationReport = runReport.presentation;
+assert(presentationReport.failedPackageCount == 0);
+assert(presentationReport.thresholdSignalCount == requestedPackageCount);
+assert(presentationReport.confirmedSignalCount == requestedPackageCount);
+assert(presentationReport.decodedVoiceCount == requestedPackageCount);
+assert(isfolder(presentationReport.audioDirectory));
+assert(isfolder(presentationReport.spectrumDirectory));
+assert(isfile(presentationReport.summaryCsvPath));
+assert(isfile(presentationReport.reportPath));
+decodedAudioFiles = dir(fullfile(presentationReport.audioDirectory, '*.wav'));
+assert(numel(decodedAudioFiles) == requestedPackageCount);
+assert(startsWith(decodedAudioFiles(1).name, 'voice_000001_package_000001_signal_01_DMR_'));
+assert(startsWith(decodedAudioFiles(2).name, 'voice_000002_package_000002_signal_01_DMR_'));
+assert(presentationReport.packageSpectrumCount == requestedPackageCount);
+spectrumImageFiles = dir(fullfile(presentationReport.spectrumDirectory, '*.png'));
+assert(numel(spectrumImageFiles) == requestedPackageCount);
 
 for packageIndex = 1:requestedPackageCount
+    completedCapture = completedCaptures(packageIndex);
+    assert(isempty(completedCapture.captureReportPath));
+
     packageResult = packageResults(packageIndex);
     assert(packageResult.packageIndex == packageIndex);
     assert(strcmp(packageResult.status, 'decoded'));
@@ -83,7 +117,27 @@ for packageIndex = 1:requestedPackageCount
     assert(packageResult.decoderStartedCount == 1);
     assert(packageResult.decodedAudioCount == 1);
     assert(packageResult.decoderFailedCount == 0);
-    assert(isfile(packageResult.reportPath));
+    assert(isempty(packageResult.decoderRunDirectory));
+    assert(isempty(packageResult.reportPath));
+
+    signalResult = presentationReport.signalResults(packageIndex);
+    assert(signalResult.packageIndex == packageIndex);
+    assert(signalResult.thresholdPassed);
+    assert(signalResult.validationPassed);
+    assert(strcmp(signalResult.resultLabel, '语音解码完成'));
+    assert(signalResult.voiceDecoded);
+    assert(isfile(signalResult.decodedAudioPath));
+
+    packageSpectrum = presentationReport.packageSpectra(packageIndex);
+    assert(packageSpectrum.packageIndex == packageIndex);
+    assert(strcmp(packageSpectrum.status, 'ready'));
+    assert(packageSpectrum.frequencyBinCount == cfg.frequencySearch.nfft);
+    assert(numel(packageSpectrum.rfFrequencyHz) == cfg.frequencySearch.nfft);
+    assert(numel(packageSpectrum.averagePowerDb) == cfg.frequencySearch.nfft);
+    assert(packageSpectrum.candidateCount == 1);
+    assert(isfile(packageSpectrum.imagePath));
+    spectrumImageInfo = imfinfo(packageSpectrum.imagePath);
+    assert(spectrumImageInfo.Width > spectrumImageInfo.Height);
 end
 
 configureCallback(mockServer, 'off');

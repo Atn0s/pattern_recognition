@@ -9,9 +9,12 @@ packageTimer = tic;
 
 % 自动解码运行在后台进程，禁止创建Figure，避免显示开销影响批次处理。
 cfg.display.showFigure = false;
-[~, ~, identifications, dsdStreams, recognitionReport] = ...
+[frequencySearch, ~, identifications, dsdStreams, recognitionReport] = ...
     wbsr.pipeline.previewPsdRecognitionFile(capturePath, cfg);
 [decoderResults, decoderReport] = wbsr.dsd.decode(dsdStreams, cfg.dsd, cfg.dsdFme);
+packageSpectrum = wbsr.pipeline.makeCapturePackageSpectrum( ...
+    packageIndex, capturePath, recognitionReport.capture, frequencySearch, ...
+    recognitionReport.processedDurationSec);
 
 packageResult = wbsr.pipeline.emptyCaptureDecodeResult();
 packageResult.packageIndex = packageIndex;
@@ -34,6 +37,7 @@ packageResult.reportPath = fullfile(decodeReportDirectory, sprintf('package_%06d
 
 packageReport.packageResult = packageResult;
 packageReport.recognition = recognitionReport;
+packageReport.spectrum = packageSpectrum;
 packageReport.identifications = identifications;
 packageReport.decoder = decoderReport;
 packageReport.decoderResults = decoderResults;

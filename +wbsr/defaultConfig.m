@@ -23,9 +23,9 @@ cfg.frequencySearch.nfft = 8192;
 % 输入上保持候选数与粗中心，同时比50%减少约38%的Frame。
 cfg.frequencySearch.frameOverlapRatio = 0.2;
 
-% 平均PSD高出全带宽中值这么多时才形成频率候选。20 dB已在BVSP、
-% CH9364和五载波合成输入上形成当前验收基线。
-cfg.frequencySearch.minimumPowerAboveFloorDb = 20;
+% 平均PSD高出全带宽中值这么多时才形成频率候选。当前35 dB用于临时
+% 抑制实录中的约32.6 dB I/Q镜像；20 dB仍是早期多格式验收基线。
+cfg.frequencySearch.minimumPowerAboveFloorDb = 35;
 
 % 相距不足该值的谱峰视为同一个粗频带，避免把同一调制谱的多个峰
 % 重复列为候选。
@@ -117,12 +117,20 @@ cfg.recognition.tetra.maximumTailBitErrors = 1;
 % 鉴频WAV，decoded/fme和logs/fme分别保存语音与协议日志。
 cfg.dsd.outputRoot = fullfile(projectRoot, 'artifacts', 'dsd');
 
+% false表示采集解码批次完成后，只保留原始.dat、统一语音目录和最终
+% 汇总报告；DSD输入WAV、逐包报告和协议日志属于可从.dat重建的中间产物。
+cfg.dsd.keepIntermediateFiles = false;
+
 % 四种4FSK制式统一使用DSD-FME。适配器用stdout激活语音合成并丢弃
 % 实时PCM，只保留-w写出的8 kHz语音WAV和stderr协议日志。
 cfg.dsdFme.executablePath = '/usr/local/bin/dsd-fme';
 
 % true时显示宽带PSD、单候选窄带时频图和识别结果表。
 cfg.display.showFigure = true;
+
+% true时在批次结束后显示逐信号汇总和每包宽带频谱窗口。VS Code会话
+% 使用系统HTML汇总表，逐包频谱始终使用MATLAB原生Figure。
+cfg.display.showCaptureDecodeSummary = true;
 
 % 单候选窄带时频图的完整功率色阶跨度。
 cfg.display.powerRangeDb = 80;
