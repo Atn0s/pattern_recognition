@@ -50,21 +50,34 @@ for packageResultIndex = 1:numel(packageResults)
             signalResult.decoderReason = decoderResult.reason;
 
             if decoderResult.decodedAudioReady
-                if ~isfile(decoderResult.decodedWavPath)
-                    error('wbsr:pipeline:finalizeCaptureDecodeSequence:DecodedAudioMissing', ...
-                        'Decoder marked audio ready, but the WAV file is missing: %s', decoderResult.decodedWavPath);
+                decodedWavPaths = decoderResult.decodedWavPaths;
+                if isempty(decodedWavPaths) && ~isempty(decoderResult.decodedWavPath)
+                    decodedWavPaths = {decoderResult.decodedWavPath};
                 end
 
-                audioSequenceIndex = audioSequenceIndex + 1;
-                audioFileName = makeAudioFileName(audioSequenceIndex, packageResult.packageIndex, ...
-                    identification.candidateRank, identification.standard, ...
-                    identification.estimatedCarrierRfFrequencyHz);
-                decodedAudioPath = fullfile(audioDirectory, audioFileName);
-                copyfile(decoderResult.decodedWavPath, decodedAudioPath);
+                audioFileNames = cell(numel(decodedWavPaths), 1);
+                decodedAudioPaths = cell(numel(decodedWavPaths), 1);
+                for decodedWavIndex = 1:numel(decodedWavPaths)
+                    sourceDecodedWavPath = decodedWavPaths{decodedWavIndex};
+                    if ~isfile(sourceDecodedWavPath)
+                        error('wbsr:pipeline:finalizeCaptureDecodeSequence:DecodedAudioMissing', ...
+                            'Decoder marked audio ready, but the WAV file is missing: %s', sourceDecodedWavPath);
+                    end
+
+                    audioSequenceIndex = audioSequenceIndex + 1;
+                    audioFileNames{decodedWavIndex} = makeAudioFileName(audioSequenceIndex, packageResult.packageIndex, ...
+                        identification.candidateRank, identification.standard, ...
+                        identification.estimatedCarrierRfFrequencyHz);
+                    decodedAudioPaths{decodedWavIndex} = fullfile(audioDirectory, audioFileNames{decodedWavIndex});
+                    copyfile(sourceDecodedWavPath, decodedAudioPaths{decodedWavIndex});
+                end
 
                 signalResult.voiceDecoded = true;
-                signalResult.decodedAudioFileName = audioFileName;
-                signalResult.decodedAudioPath = decodedAudioPath;
+                signalResult.decodedAudioFileCount = numel(decodedAudioPaths);
+                signalResult.decodedAudioFileName = audioFileNames{1};
+                signalResult.decodedAudioPath = decodedAudioPaths{1};
+                signalResult.decodedAudioFileNames = strjoin(audioFileNames, ';');
+                signalResult.decodedAudioPaths = strjoin(decodedAudioPaths, ';');
             end
         end
 
@@ -92,6 +105,7 @@ presentationReport.failedPackageCount = nnz(strcmp({packageResults.status}, 'fai
 presentationReport.thresholdSignalCount = numel(signalResults);
 presentationReport.confirmedSignalCount = nnz([signalResults.validationPassed]);
 presentationReport.decodedVoiceCount = nnz([signalResults.voiceDecoded]);
+presentationReport.decodedAudioFileCount = sum([signalResults.decodedAudioFileCount]);
 presentationReport.signalResults = signalResults;
 presentationReport.packageSpectrumCount = nnz(strcmp({packageSpectra.status}, 'ready'));
 presentationReport.packageSpectra = packageSpectra;
@@ -146,9 +160,12 @@ signalResult.syncBitErrors = NaN;
 signalResult.validationErrorCount = NaN;
 signalResult.decoderStatus = 'not_started';
 signalResult.voiceDecoded = false;
+signalResult.decodedAudioFileCount = 0;
 signalResult.resultLabel = '';
 signalResult.decodedAudioFileName = '';
 signalResult.decodedAudioPath = '';
+signalResult.decodedAudioFileNames = '';
+signalResult.decodedAudioPaths = '';
 signalResult.recognitionReason = '';
 signalResult.decoderReason = '';
 end

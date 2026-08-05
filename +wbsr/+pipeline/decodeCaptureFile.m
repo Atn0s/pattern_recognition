@@ -1,17 +1,17 @@
 function [packageResult, packageReport] = decodeCaptureFile(capturePath, packageIndex, cfg, decodeReportDirectory)
-%DECODECAPTUREFILE 对一个完整采集包执行识别和DSD解码。
+%DECODECAPTUREFILE 对一个完整采集包执行识别和外部语音解码。
 %
 % capturePath只允许指向已经完成的.dat文件。packageIndex是批次内从1
 % 开始的FIFO序号。返回结果只保存元数据和输出路径，不保留窄带IQ或
-% DSD鉴频sample。
+% 后端输入 PCM/hard bits。
 
 packageTimer = tic;
 
 % 自动解码运行在后台进程，禁止创建Figure，避免显示开销影响批次处理。
 cfg.display.showFigure = false;
-[frequencySearch, ~, identifications, dsdStreams, recognitionReport] = ...
+[frequencySearch, ~, identifications, decoderStreams, recognitionReport] = ...
     wbsr.pipeline.previewPsdRecognitionFile(capturePath, cfg);
-[decoderResults, decoderReport] = wbsr.dsd.decode(dsdStreams, cfg.dsd, cfg.dsdFme);
+[decoderResults, decoderReport] = wbsr.decoder.decode(decoderStreams, cfg.dsd, cfg.dsdFme, cfg.tetraKit);
 packageSpectrum = wbsr.pipeline.makeCapturePackageSpectrum( ...
     packageIndex, capturePath, recognitionReport.capture, frequencySearch, ...
     recognitionReport.processedDurationSec);

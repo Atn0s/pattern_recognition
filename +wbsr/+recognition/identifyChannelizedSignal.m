@@ -1,11 +1,13 @@
-function identification = identifyChannelizedSignal(channelizedSignal, recognitionConfig)
-%IDENTIFYCHANNELIZEDSIGNAL 细化信道参数并执行五种制式协议验证器。
+function [identification, tetraTmoHardDecision] = identifyChannelizedSignal(channelizedSignal, recognitionConfig)
+%IDENTIFYCHANNELIZEDSIGNAL 细化参数并执行六种空口模式协议验证器。
 %
 % channelizedSignal.iq是Direct DDC输出的完整时长复数IQ。DMR、P25
 % Phase 1和NXDN96共用4.8 ksymbol/s固定相位组；dPMR使用独立的
-% 2.4 ksymbol/s支路；TETRA DMO直接使用复数IQ做差分相位恢复。
+% 2.4 ksymbol/s支路；TETRA DMO和TMO分别验证各自同步突发。仅当
+% TMO被唯一确认时，第二输出才保留可直接交付后端的完整hard bits。
 
 identification = emptyIdentification();
+tetraTmoHardDecision = wbsr.recognition.tetra.tmo.emptyHardDecision();
 identification.candidateRank = channelizedSignal.candidateRank;
 identification.candidatePowerAboveFloorDb = channelizedSignal.candidatePowerAboveFloorDb;
 identification.coarseCenterRfFrequencyHz = channelizedSignal.centerRfFrequencyHz;
@@ -44,15 +46,24 @@ dpmrSymbolView = wbsr.recognition.fsk2400SymbolView(channelizedSignal.iq, channe
     channelEstimate.centerFrequencyOffsetHz, fsk2400Config.frontendLowpassCutoffHz, fsk2400Config.timingReferenceOuterDeviationHz);
 dpmrResult = wbsr.recognition.dpmr.recognize(dpmrSymbolView, recognitionConfig.dpmr, fsk2400Config);
 
-tetraResult = wbsr.recognition.tetra.recognize(channelizedSignal.iq, channelizedSignal.sampleRateHz, ...
+tetraDmoResult = wbsr.recognition.tetra.recognize(channelizedSignal.iq, channelizedSignal.sampleRateHz, ...
     channelEstimate.centerFrequencyOffsetHz, recognitionConfig.tetra);
+
+% TMO 的差分相位映射会从整段 symbol 自行估计公共相位偏置，因此无需先用
+% 调制信号 PSD 质心旋转 IQ。真实语音回归表明，将该质心当作精确载频会翻转
+% 临界 hard bit；零 Hz 表示本支路未额外施加 NCO 修正，载频质心仍保留在
+% identification 中作为 RF 元数据。
+tetraTmoHardDecisionFrequencyOffsetHz = 0;
+[tetraTmoResult, candidateTetraTmoHardDecision] = wbsr.recognition.tetra.tmo.recognize(channelizedSignal, ...
+    tetraTmoHardDecisionFrequencyOffsetHz, recognitionConfig.tetraTmo);
 
 dmrConfirmed = dmrResult.validationPassed;
 p25Confirmed = p25Result.validationPassed;
 nxdnConfirmed = nxdnResult.validationPassed;
 dpmrConfirmed = dpmrResult.validationPassed;
-tetraConfirmed = tetraResult.validationPassed;
-confirmedCount = nnz([dmrConfirmed, p25Confirmed, nxdnConfirmed, dpmrConfirmed, tetraConfirmed]);
+tetraDmoConfirmed = tetraDmoResult.validationPassed;
+tetraTmoConfirmed = tetraTmoResult.validationPassed;
+confirmedCount = nnz([dmrConfirmed, p25Confirmed, nxdnConfirmed, dpmrConfirmed, tetraDmoConfirmed, tetraTmoConfirmed]);
 
 if confirmedCount == 1 && dmrConfirmed
     identification = applyProtocolResult(identification, dmrResult);
@@ -62,8 +73,11 @@ elseif confirmedCount == 1 && nxdnConfirmed
     identification = applyProtocolResult(identification, nxdnResult);
 elseif confirmedCount == 1 && dpmrConfirmed
     identification = applyProtocolResult(identification, dpmrResult);
-elseif confirmedCount == 1 && tetraConfirmed
-    identification = applyProtocolResult(identification, tetraResult);
+elseif confirmedCount == 1 && tetraDmoConfirmed
+    identification = applyProtocolResult(identification, tetraDmoResult);
+elseif confirmedCount == 1 && tetraTmoConfirmed
+    identification = applyProtocolResult(identification, tetraTmoResult);
+    tetraTmoHardDecision = candidateTetraTmoHardDecision;
 elseif confirmedCount > 1
     confirmedStandards = cell(0, 1);
     if dmrConfirmed
@@ -78,8 +92,11 @@ elseif confirmedCount > 1
     if dpmrConfirmed
         confirmedStandards{end + 1, 1} = 'dPMR';
     end
-    if tetraConfirmed
+    if tetraDmoConfirmed
         confirmedStandards{end + 1, 1} = 'TETRA_DMO';
+    end
+    if tetraTmoConfirmed
+        confirmedStandards{end + 1, 1} = 'TETRA_TMO';
     end
     identification.status = 'ambiguous';
     identification.standard = 'AMBIGUOUS';
@@ -92,7 +109,8 @@ else
     identification.protocolParameters.p25Phase1Reason = p25Result.reason;
     identification.protocolParameters.nxdn96Reason = nxdnResult.reason;
     identification.protocolParameters.dpmrReason = dpmrResult.reason;
-    identification.protocolParameters.tetraDmoReason = tetraResult.reason;
+    identification.protocolParameters.tetraDmoReason = tetraDmoResult.reason;
+    identification.protocolParameters.tetraTmoReason = tetraTmoResult.reason;
     identification.protocolParameters.fsk4800TimingRecoveryMethod = phaseBankResults.timingRecoveryMethod;
     identification.protocolParameters.fsk4800TimingPhaseCount = phaseBankResults.timingPhaseCount;
     identification.reason = 'no_protocol_validation';

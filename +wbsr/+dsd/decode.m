@@ -31,6 +31,8 @@ for streamIndex = 1:resultCount
 
     if ~stream.ready
         result.reason = stream.reason;
+    elseif ~strcmp(stream.backendHint, 'dsd-fme')
+        result.reason = 'stream_backend_is_not_dsd_fme';
     elseif ~stream.directPcmCompatible
         result.reason = 'stream_is_not_discriminator_pcm';
     elseif ~any(strcmp(stream.standard, {'DMR', 'P25_PHASE1', 'dPMR', 'NXDN96'}))
@@ -79,7 +81,7 @@ report.runDirectory = runDirectory;
 report.elapsedSec = toc(decodeTimer);
 report.startedCount = nnz(startedMask);
 report.fmeStartedCount = nnz(startedMask);
-report.decodedAudioCount = nnz([results.decodedAudioReady]);
+report.decodedAudioCount = sum([results.decodedAudioFileCount] .* [results.decodedAudioReady]);
 report.failedCount = nnz(strcmp({results.status}, 'failed'));
 report.skippedCount = nnz(strcmp({results.status}, 'skipped'));
 end

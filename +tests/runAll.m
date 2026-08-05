@@ -13,8 +13,13 @@ results.p25RecognitionSmoke = tests.runP25RecognitionSmoke();
 results.dpmrRecognitionSmoke = tests.runDpmrRecognitionSmoke();
 results.nxdnRecognitionSmoke = tests.runNxdnRecognitionSmoke();
 results.tetraRecognitionSmoke = tests.runTetraRecognitionSmoke();
+results.tetraTmoRecognitionSmoke = tests.runTetraTmoRecognitionSmoke();
+results.tetraTmoRealIqSmoke = tests.runTetraTmoRealIqSmoke();
 results.multiCandidateRecognitionSmoke = tests.runMultiCandidateRecognitionSmoke();
 results.dsdInputWavSmoke = tests.runDsdInputWavSmoke();
 results.dsdBackendSmoke = tests.runDsdBackendSmoke();
-fprintf('WBSR tests passed: input, PSD/DDC, five-standard recognition, and DSD-FME adapter\n');
+results.decoderBackendRoutingSmoke = tests.runDecoderBackendRoutingSmoke();
+results.tetraKitRealDecodeSmoke = tests.runTetraKitRealDecodeSmoke();
+fprintf(['WBSR tests passed: input, PSD/DDC, six-mode recognition, decoder streams, ' ...
+    'DSD-FME, and tetra-kit adapters\n']);
 end

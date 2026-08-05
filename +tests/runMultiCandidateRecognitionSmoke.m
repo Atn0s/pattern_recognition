@@ -21,12 +21,12 @@ cfg = wbsr.defaultConfig();
 cfg.runtime.printProgress = false;
 cfg.display.showFigure = false;
 cfg.frequencySearch.minimumPowerAboveFloorDb = 35;
-[frequencySearch, channelizedSignals, identifications, dsdStreams, report] = wbsr.pipeline.previewPsdRecognitionFile(sourcePath, cfg);
+[frequencySearch, channelizedSignals, identifications, decoderStreams, report] = wbsr.pipeline.previewPsdRecognitionFile(sourcePath, cfg);
 
 assert(frequencySearch.candidateCount == 2);
 assert(numel(channelizedSignals) == frequencySearch.candidateCount);
 assert(numel(identifications) == frequencySearch.candidateCount);
-assert(numel(dsdStreams) == frequencySearch.candidateCount);
+assert(numel(decoderStreams) == frequencySearch.candidateCount);
 assert(isequal([channelizedSignals.candidateRank].', (1:frequencySearch.candidateCount).'));
 assert(isequal([identifications.candidateRank].', (1:frequencySearch.candidateCount).'));
 assert(report.processedCandidateCount == frequencySearch.candidateCount);
@@ -34,7 +34,7 @@ assert(report.ddc.inputPassCount == 1);
 assert(all(strcmp({identifications.status}, 'unknown')));
 assert(all(strcmp({identifications.standard}, 'UNKNOWN')));
 assert(all([identifications.recognitionImplemented]));
-assert(~any([dsdStreams.ready]));
+assert(~any([decoderStreams.ready]));
 assert(report.confirmedCandidateCount == 0);
 assert(all(report.recognitionImplementedMask));
 

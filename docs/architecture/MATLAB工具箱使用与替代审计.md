@@ -2,7 +2,7 @@
 
 > 更新时间：2026-07-30
 >
-> 范围：清理后的正式 PSD/DDC/五制式识别链路
+> 范围：清理后的正式 PSD/DDC/六种空口模式识别链路
 
 ## 1. 当前结论
 
@@ -76,6 +76,7 @@ Direct DDC 使用 `dsp.DigitalDownConverter`，由官方对象完成：
 | dPMR 定时 | `comm.SymbolSynchronizer` |
 | NXDN96 | `poly2trellis`、`vitdec`、`convenc` |
 | TETRA DMO | `poly2trellis`、`vitdec`、`convenc`、`rcosdesign` |
+| TETRA TMO | `comm.SymbolSynchronizer`、`poly2trellis`、`vitdec`、`convenc`、`rcosdesign` |
 | 自动测试 | `bchenc`、卷积编码和 RRC 合成 |
 
 协议位序、交织、打孔、CRC、字段范围和决策门限属于项目协议适配层；BCH 和
@@ -85,11 +86,12 @@ Viterbi 数学实现继续以工具箱为参考。
 
 以下内容没有直接可替代的单个 MathWorks 高层接口，或需要精确匹配协议位序：
 
-- 五种制式同步模板和空口位序；
+- 六种空口模式同步模板和空口位序；
 - dPMR shortened Hamming、加扰、交织和 CRC；
 - DMR Slot Type 的项目门限；
 - NXDN LICH、功能信道映射、CRC 和打孔布局；
 - TETRA DSB 固定字段、SCH/S 解扰、交织和块码；
+- TETRA TMO训练序列映射、BSCH位序、CRC residual和DMO布局冲突排除；
 - `confirmed / unknown / ambiguous` 决策；
 - DSD-FME 命令和产物契约。
 

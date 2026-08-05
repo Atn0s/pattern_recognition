@@ -1,5 +1,5 @@
 function cfg = defaultConfig()
-%DEFAULTCONFIG 当前快速频率搜索、五制式识别和DSD适配使用的默认配置。
+%DEFAULTCONFIG 当前快速频率搜索、六种空口模式识别和后端适配配置。
 
 projectRoot = fileparts(fileparts(mfilename('fullpath')));
 
@@ -113,17 +113,68 @@ cfg.recognition.tetra.maximumPreambleBitErrors = 2;
 cfg.recognition.tetra.maximumFrequencyBitErrors = 8;
 cfg.recognition.tetra.maximumTailBitErrors = 1;
 
-% DSD-FME输出根目录。每次调用建立独立run目录，其中input保存48 kHz
-% 鉴频WAV，decoded/fme和logs/fme分别保存语音与协议日志。
+% TETRA TMO 与 DMO 使用相同的18 ksymbol/s和0.35 roll-off，但 TMO
+% 需要从整段连续下行恢复可交付 tetra-kit 的唯一 hard-bit 流。
+cfg.recognition.tetraTmo.rrcRollOff = 0.35;
+cfg.recognition.tetraTmo.rrcSpanSymbols = 10;
+
+% Gardner 非数据辅助定时不依赖未知业务 bit。以下参数是已经通过
+% 423.375 MHz 真实 TMO 录音验证的离线 Golden Reference。
+cfg.recognition.tetraTmo.symbolTiming.dampingFactor = 1;
+cfg.recognition.tetraTmo.symbolTiming.normalizedLoopBandwidth = 0.01;
+cfg.recognition.tetraTmo.symbolTiming.detectorGain = 2.7;
+
+% 训练序列门限只建立同步候选；最终确认仍要求一个完整 SB 的 BSCH
+% CRC16 residual 等于0x1D0F。失败候选上限避免 DMO 等信号拖慢分类。
+cfg.recognition.tetraTmo.maximumTrainingBitErrors = 2;
+cfg.recognition.tetraTmo.maximumBschCandidateCount = 40;
+
+% DMO的同步训练比TMO假定位置晚34 bit，使DMO SCH/S恰好落入TMO
+% BKN1窗口。以下门限在同一个SB内排除同时符合DMO固定字段的候选，
+% 防止共享信道编码造成确定性的DMO/TMO双重确认。
+cfg.recognition.tetraTmo.dmoConflictMaximumPreambleBitErrors = 2;
+cfg.recognition.tetraTmo.dmoConflictMaximumFrequencyBitErrors = 8;
+cfg.recognition.tetraTmo.dmoConflictMaximumTailBitErrors = 1;
+
+% 统一外部解码输出根目录。每次调用建立独立 run 目录，再按 DSD-FME
+% 和 tetra-kit 分开保存输入、语音与协议日志。
 cfg.dsd.outputRoot = fullfile(projectRoot, 'artifacts', 'dsd');
 
 % false表示采集解码批次完成后，只保留原始.dat、统一语音目录和最终
-% 汇总报告；DSD输入WAV、逐包报告和协议日志属于可从.dat重建的中间产物。
+% 汇总报告；后端输入、逐包报告和协议日志属于可从.dat重建的中间产物。
 cfg.dsd.keepIntermediateFiles = false;
 
 % 四种4FSK制式统一使用DSD-FME。适配器用stdout激活语音合成并丢弃
 % 实时PCM，只保留-w写出的8 kHz语音WAV和stderr协议日志。
 cfg.dsdFme.executablePath = '/usr/local/bin/dsd-fme';
+
+% tetra-kit 只处理已经由单 SB/BSCH CRC 确认的 TETRA_TMO hard bits。
+% decoder 和 recorder 固定到独立实验阶段验证过的同一源码构建。
+cfg.tetraKit.decoderExecutablePath = fullfile(projectRoot, 'tetra_tmo', 'external', ...
+    'tetra-kit', 'decoder', 'decoder');
+cfg.tetraKit.recorderExecutablePath = fullfile(projectRoot, 'tetra_tmo', 'external', ...
+    'tetra-kit', 'recorder', 'recorder');
+cfg.tetraKit.timeoutExecutablePath = '/usr/bin/timeout';
+cfg.tetraKit.outputRoot = fullfile(projectRoot, 'artifacts', 'tetra-kit');
+
+% 0 表示为每个候选临时申请本机可用 UDP 端口；固定正值只用于不绑定
+% socket 的假后端测试。端口只承载 decoder 到 recorder 的本机 JSON。
+cfg.tetraKit.udpPort = 0;
+
+% recorder 启动后等待 0.25 Sec 再重放 bits，避免首批 UDP 数据报早于
+% bind；decoder 结束后再等待 0.25 Sec 排空末尾 JSON 数据报。
+cfg.tetraKit.recorderStartupDelaySec = 0.25;
+cfg.tetraKit.recorderDrainDelaySec = 0.25;
+
+% 完整离线 bitstream 正常在数秒内结束。60 Sec 是外部进程故障上限，
+% recorder 收到 SIGINT 后最多等待 3 Sec 完成日志和 PCM flush。
+cfg.tetraKit.decoderTimeoutSec = 60;
+cfg.tetraKit.recorderStopTimeoutSec = 3;
+cfg.tetraKit.debugLevel = 1;
+
+% tetra-kit 内置 TETRA ACELP 输出 little-endian int16 单声道 PCM，
+% 空口语音采样率固定为 8 kHz。
+cfg.tetraKit.decodedSampleRateHz = 8e3;
 
 % true时显示宽带PSD、单候选窄带时频图和识别结果表。
 cfg.display.showFigure = true;

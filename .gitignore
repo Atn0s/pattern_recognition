@@ -21,6 +21,10 @@
 /datasets/generated/
 /datasets/cache/
 
+# Locally downloaded third-party TETRA build trees
+/tetra_tmo/external/tetra-kit/
+/tetra_tmo/external/rapidjson-1.1.0/
+
 # MATLAB generated/intermediate files
 *.asv
 *.autosave

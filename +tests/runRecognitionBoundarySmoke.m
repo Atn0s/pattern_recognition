@@ -1,8 +1,8 @@
 function result = runRecognitionBoundarySmoke()
 %RUNRECOGNITIONBOUNDARYSMOKE 验证UNKNOWN边界和99%净功率占用带宽。
 %
-% 输入是一条96 kS/s单音窄带IQ。五种识别器可以运行并细化
-% 信道参数，但没有协议验证通过时不得确认制式或生成DSD输入流。
+% 输入是一条96 kS/s单音窄带IQ。六种空口模式识别器可以运行并细化
+% 信道参数，但没有协议验证通过时不得确认制式或生成后端输入流。
 
 sampleRateHz = 96e3;
 durationSec = 0.20;

@@ -1,8 +1,8 @@
-function [frequencySearch, channelizedSignals, identifications, dsdStreams, report] = previewPsdRecognitionFile(sourcePath, cfg)
-%PREVIEWPSDRECOGNITIONFILE 提取所有 PSD 候选并形成当前可用的信道结果。
+function [frequencySearch, channelizedSignals, identifications, decoderStreams, report] = previewPsdRecognitionFile(sourcePath, cfg)
+%PREVIEWPSDRECOGNITIONFILE 提取 PSD 候选并形成识别及后端输入结果。
 %
-% channelizedSignals、identifications 和 dsdStreams 按候选功率排名逐项
-% 对应。五种制式都进入协议验证；TETRA确认后不生成DSD输入流。
+% channelizedSignals、identifications 和 decoderStreams 按候选功率排名
+% 对应。四种4FSK输出鉴频PCM，TMO输出hard bits，DMO只完成识别。
 
 if nargin < 2
     cfg = wbsr.defaultConfig();
@@ -15,31 +15,34 @@ totalTimer = tic;
 inspectionTimer = tic;
 candidateCount = numel(channelizedSignals);
 identificationCells = cell(candidateCount, 1);
+tetraTmoHardDecisionCells = cell(candidateCount, 1);
 channelInspectionElapsedSecByCandidate = zeros(candidateCount, 1);
 for candidateIndex = 1:candidateCount
     candidateTimer = tic;
-    identificationCells{candidateIndex} = wbsr.recognition.identifyChannelizedSignal(channelizedSignals(candidateIndex), cfg.recognition);
+    [identificationCells{candidateIndex}, tetraTmoHardDecisionCells{candidateIndex}] = ...
+        wbsr.recognition.identifyChannelizedSignal(channelizedSignals(candidateIndex), cfg.recognition);
     channelInspectionElapsedSecByCandidate(candidateIndex) = toc(candidateTimer);
 end
 channelInspectionElapsedSec = toc(inspectionTimer);
 
 streamTimer = tic;
-dsdStreamCells = cell(candidateCount, 1);
-dsdStreamElapsedSecByCandidate = zeros(candidateCount, 1);
+decoderStreamCells = cell(candidateCount, 1);
+decoderStreamElapsedSecByCandidate = zeros(candidateCount, 1);
 for candidateIndex = 1:candidateCount
     candidateTimer = tic;
-    dsdStreamCells{candidateIndex} = wbsr.dsd.makeInputStream(channelizedSignals(candidateIndex), identificationCells{candidateIndex});
-    dsdStreamElapsedSecByCandidate(candidateIndex) = toc(candidateTimer);
+    decoderStreamCells{candidateIndex} = wbsr.decoder.makeInputStream(channelizedSignals(candidateIndex), ...
+        identificationCells{candidateIndex}, tetraTmoHardDecisionCells{candidateIndex});
+    decoderStreamElapsedSecByCandidate(candidateIndex) = toc(candidateTimer);
 end
-dsdStreamElapsedSec = toc(streamTimer);
+decoderStreamElapsedSec = toc(streamTimer);
 
 if candidateCount > 0
     identifications = vertcat(identificationCells{:});
-    dsdStreams = vertcat(dsdStreamCells{:});
+    decoderStreams = vertcat(decoderStreamCells{:});
     frequencySearch.selectedCandidateRank = min(cfg.ddc.selectedCandidateRank, candidateCount);
 else
     identifications = repmat(struct(), 0, 1);
-    dsdStreams = repmat(struct(), 0, 1);
+    decoderStreams = repmat(struct(), 0, 1);
     frequencySearch.selectedCandidateRank = 0;
 end
 
@@ -50,19 +53,21 @@ if cfg.display.showFigure
     else
         wbsr.viz.plotPsdDdcPreview(capture, frequencySearch, emptyChannelizedSignal(), cfg.display);
     end
-    wbsr.viz.plotRecognitionPreview(identifications, dsdStreams);
+    wbsr.viz.plotRecognitionPreview(identifications, decoderStreams);
 end
 
 if candidateCount > 0
     confirmedMask = strcmp({identifications.status}, 'confirmed');
     confirmedCandidateRanks = [identifications(confirmedMask).candidateRank].';
     identifiedStandards = {identifications.standard}.';
-    dsdStreamReadyMask = [dsdStreams.ready].';
+    decoderStreamReadyMask = [decoderStreams.ready].';
+    dsdStreamReadyMask = decoderStreamReadyMask & strcmp({decoderStreams.backendHint}.', 'dsd-fme');
     recognitionImplementedMask = [identifications.recognitionImplemented].';
 else
     confirmedMask = false(0, 1);
     confirmedCandidateRanks = zeros(0, 1);
     identifiedStandards = cell(0, 1);
+    decoderStreamReadyMask = false(0, 1);
     dsdStreamReadyMask = false(0, 1);
     recognitionImplementedMask = false(0, 1);
 end
@@ -84,12 +89,16 @@ report.ddc = extractionReport;
 report.ddcElapsedSec = extractionReport.elapsedSec;
 report.channelInspectionElapsedSecByCandidate = channelInspectionElapsedSecByCandidate;
 report.channelInspectionElapsedSec = channelInspectionElapsedSec;
-report.dsdStreamElapsedSecByCandidate = dsdStreamElapsedSecByCandidate;
-report.dsdStreamElapsedSec = dsdStreamElapsedSec;
+report.decoderStreamElapsedSecByCandidate = decoderStreamElapsedSecByCandidate;
+report.decoderStreamElapsedSec = decoderStreamElapsedSec;
+% 保留旧字段供已有分析脚本读取；数值现在表示统一后端输入构造耗时。
+report.dsdStreamElapsedSecByCandidate = decoderStreamElapsedSecByCandidate;
+report.dsdStreamElapsedSec = decoderStreamElapsedSec;
 report.confirmedCandidateCount = nnz(confirmedMask);
 report.confirmedCandidateRanks = confirmedCandidateRanks;
 report.identifiedStandards = identifiedStandards;
 report.recognitionImplementedMask = recognitionImplementedMask;
+report.decoderStreamReadyMask = decoderStreamReadyMask;
 report.dsdStreamReadyMask = dsdStreamReadyMask;
 report.elapsedSec = toc(totalTimer);
 report.figureWasDisplayed = cfg.display.showFigure;

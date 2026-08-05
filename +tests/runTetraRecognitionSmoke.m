@@ -5,7 +5,7 @@ cfg = wbsr.defaultConfig();
 expectedSlotNumber = 3;
 expectedFrameNumber = 7;
 channelizedSignal = synthesizeTetraDmoChannel(expectedSlotNumber, expectedFrameNumber);
-identification = wbsr.recognition.identifyChannelizedSignal(channelizedSignal, cfg.recognition);
+[identification, tetraTmoHardDecision] = wbsr.recognition.identifyChannelizedSignal(channelizedSignal, cfg.recognition);
 
 assert(strcmp(identification.status, 'confirmed'));
 assert(strcmp(identification.standard, 'TETRA_DMO'));
@@ -15,15 +15,23 @@ assert(identification.protocolParameters.systemCode == 13);
 assert(identification.protocolParameters.slotNumber == expectedSlotNumber);
 assert(identification.protocolParameters.frameNumber == expectedFrameNumber);
 
-dsdStream = wbsr.dsd.makeInputStream(channelizedSignal, identification);
-assert(~dsdStream.ready);
-assert(~dsdStream.directPcmCompatible);
-assert(isempty(dsdStream.samples));
-assert(strcmp(dsdStream.reason, 'tetra_dmo_has_no_dsd_decoder'));
+% DMO的SCH/S与TMO BSCH使用相容信道编码；TMO探针必须通过同一
+% 突发中的DMO固定字段识别这种结构性重叠，而不是形成ambiguous。
+[tetraTmoResult, ~] = wbsr.recognition.tetra.tmo.recognize(channelizedSignal, ...
+    identification.residualFrequencyOffsetHz, cfg.recognition.tetraTmo);
+assert(~tetraTmoResult.validationPassed);
+assert(strcmp(tetraTmoResult.reason, 'tetra_tmo_candidates_rejected_as_tetra_dmo_dsb'));
+
+decoderStream = wbsr.decoder.makeInputStream(channelizedSignal, identification, tetraTmoHardDecision);
+assert(~decoderStream.ready);
+assert(~decoderStream.directPcmCompatible);
+assert(isempty(decoderStream.samples));
+assert(isempty(decoderStream.bits));
+assert(strcmp(decoderStream.reason, 'tetra_dmo_has_no_dsd_decoder'));
 
 dsdConfig = makeDsdConfig(tempname);
 fmeConfig.executablePath = fullfile(tempdir, 'wbsr_missing_dsd_fme');
-[decoderResults, decoderReport] = wbsr.dsd.decode(dsdStream, dsdConfig, fmeConfig);
+[decoderResults, decoderReport] = wbsr.dsd.decode(decoderStream, dsdConfig, fmeConfig);
 assert(strcmp(decoderResults.status, 'skipped'));
 assert(strcmp(decoderResults.reason, 'tetra_dmo_has_no_dsd_decoder'));
 assert(decoderReport.startedCount == 0);
@@ -34,7 +42,8 @@ result.passed = true;
 result.systemCode = identification.protocolParameters.systemCode;
 result.slotNumber = identification.protocolParameters.slotNumber;
 result.frameNumber = identification.protocolParameters.frameNumber;
-result.dsdStreamReady = dsdStream.ready;
+result.decoderStreamReady = decoderStream.ready;
+result.tetraTmoConflictReason = tetraTmoResult.reason;
 end
 
 function dsdConfig = makeDsdConfig(outputRoot)

@@ -19,9 +19,11 @@ writeFakeFme(fakeFmePath, fixtureVoiceWavPath);
 chmodCommand = sprintf('chmod u+x "%s"', fakeFmePath);
 assert(system(chmodCommand) == 0);
 
+stream = wbsr.decoder.emptyInputStream();
 stream.ready = true;
 stream.candidateRank = 0;
 stream.standard = '';
+stream.backendHint = 'dsd-fme';
 stream.centerRfFrequencyHz = 0;
 stream.sampleRateHz = 48e3;
 stream.samples = int16(repmat([-24000; -8000; 8000; 24000], 480, 1));

@@ -2,7 +2,7 @@ function [completedCaptures, packageResults, runReport] = runCaptureDecodeSequen
 %RUNCAPTUREDECODESEQUENCE 联动串行采集生产者和FIFO解码消费者。
 %
 % captureConfig和requestedPackageCount定义采集批次。cfg定义PSD、DDC、
-% 制式识别、DSD、最终弹窗和中间文件保留策略。sequenceDirectory可省略；
+% 制式识别、外部后端、最终弹窗和中间文件保留策略。sequenceDirectory可省略；
 % 原始.dat、统一语音目录和最终报告都保存在同一个批次目录中。
 
 runTimer = tic;
@@ -28,7 +28,7 @@ cancelDecoderOnFailure = onCleanup(@() cancelUnfinishedFuture(decoderFuture));
 [packageResults, sequenceDecodeReport] = fetchOutputs(decoderFuture);
 clear cancelDecoderOnFailure;
 
-% worker报告仍持有DSD临时语音路径。必须先把最终语音复制到稳定目录并
+% worker报告仍持有外部后端临时语音路径。必须先把最终语音复制到稳定目录并
 % 保存逐信号汇总，确认成功后才能删除中间目录。
 presentationReport = wbsr.pipeline.finalizeCaptureDecodeSequence( ...
     sequenceDirectory, packageResults, cfg);
@@ -71,7 +71,7 @@ runReport.completedPackageCount = captureReport.completedPackageCount;
 runReport.processedPackageCount = sequenceDecodeReport.processedPackageCount;
 runReport.decodedPackageCount = sequenceDecodeReport.decodedPackageCount;
 runReport.failedPackageCount = sequenceDecodeReport.failedPackageCount;
-runReport.decodedAudioCount = presentationReport.decodedVoiceCount;
+runReport.decodedAudioCount = presentationReport.decodedAudioFileCount;
 runReport.decoderFailedCount = sequenceDecodeReport.decoderFailedCount;
 runReport.capture = captureReport;
 runReport.decode = sequenceDecodeReport;

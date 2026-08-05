@@ -1,10 +1,10 @@
 function stream = makeInputStream(channelizedSignal, identification)
-%MAKEINPUTSTREAM 将已确认候选转换为后续 DSD 适配器的内存数据契约。
+%MAKEINPUTSTREAM 将已确认候选转换为 DSD-FME 的鉴频 PCM 数据流。
 %
 % 四种4FSK制式输出48 kHz单声道int16鉴频音频，可直接写WAV、FIFO
-% 或stdin。TETRA DMO在当前项目中只确认制式，不生成DSD输入。
+% 或stdin。TETRA DMO在当前项目中只确认制式，不生成后端输入。
 
-stream = emptyStream();
+stream = wbsr.decoder.emptyInputStream();
 stream.candidateRank = channelizedSignal.candidateRank;
 stream.standard = identification.standard;
 stream.centerRfFrequencyHz = identification.estimatedCarrierRfFrequencyHz;
@@ -44,6 +44,7 @@ stream.samples = int16(round(32767 * normalizedAudio));
 stream.sampleRateHz = frontend.sampleRateHz;
 stream.sampleFormat = 'signed_int16_native';
 stream.streamType = 'fm_discriminator_audio';
+stream.backendHint = 'dsd-fme';
 stream.channelCount = 1;
 stream.directPcmCompatible = true;
 stream.transportHint = 'write as 48 kHz mono signed 16-bit PCM to WAV, FIFO, or stdin';
@@ -51,25 +52,4 @@ stream.ready = true;
 stream.sampleCount = uint64(numel(stream.samples));
 stream.durationSec = double(stream.sampleCount) / stream.sampleRateHz;
 stream.reason = '';
-end
-
-function stream = emptyStream()
-stream.ready = false;
-stream.candidateRank = 0;
-stream.standard = 'UNKNOWN';
-stream.streamType = '';
-stream.sampleFormat = '';
-stream.sampleRateHz = 0;
-stream.channelCount = 0;
-stream.samples = int16(zeros(0, 1));
-stream.sampleCount = uint64(0);
-stream.durationSec = 0;
-stream.centerRfFrequencyHz = NaN;
-stream.frequencyOffsetCorrectionHz = NaN;
-stream.polarityInverted = false;
-stream.sourceSampleStart = uint64(0);
-stream.sourceSampleEnd = uint64(0);
-stream.directPcmCompatible = false;
-stream.transportHint = '';
-stream.reason = 'not_built';
 end

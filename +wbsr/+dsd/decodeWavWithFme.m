@@ -11,6 +11,7 @@ result.reason = '';
 result.inputWavPath = inputWavPath;
 result.decodedWavPath = fullfile(decodedDirectory, [fileStem '_voice.wav']);
 result.logPath = fullfile(logDirectory, [fileStem '.log']);
+result.decoderLogPath = result.logPath;
 result.command = makeCommand(fmeConfig, decoderOptions, inputWavPath, inputSampleRateHz, result.decodedWavPath, result.logPath);
 
 result.started = true;
@@ -28,7 +29,9 @@ else
     result.decodedSampleCount = decodedAudio.sampleCount;
     result.decodedAudioNonzero = decodedAudio.hasNonzeroSamples;
     result.decodedAudioReady = decodedAudio.sampleCount > 0 && decodedAudio.hasNonzeroSamples;
+    result.decodedWavPaths = {result.decodedWavPath};
     if result.decodedAudioReady
+        result.decodedAudioFileCount = 1;
         result.status = 'decoded';
     else
         result.status = 'completed_without_voice';

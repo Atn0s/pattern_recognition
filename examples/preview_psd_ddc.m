@@ -1,15 +1,17 @@
-%PREVIEW_PSD_DDC 从整段宽带IQ搜索候选、执行五制式确认并调用DSD后端。
+%PREVIEW_PSD_DDC 搜索宽带IQ候选、执行六种空口模式确认并调用DSD后端。
 projectRoot = fileparts(fileparts(mfilename('fullpath')));
 addpath(projectRoot);
 
 % sourcePath 指向 capture.m 完成一次采集后写出的完整二进制 IQ 文件。
 % sourcePath = '/home/lzkj/lzkj_workspace/capture/ch9364Capture.dat';
-% 使用五载波合成RAWIQ时，将上一行替换为下一行；同名JSON清单会自动读取。
-sourcePath = '/home/lzkj/lzkj_workspace/matlab_docs/signal_data/synthesized_5sync_2.5MHz.rawiq';
+% 默认六路 RAWIQ 保留 DMO，并在 -200 kHz 增加真实 TMO 下行；同名 JSON
+% 清单使它与采集文件进入完全相同的 PSD、DDC、识别和后端路由入口。
+sourcePath = fullfile(projectRoot, 'tetra_tmo', 'artifacts', 'synthesized_6mode_2.5MHz.rawiq');
 
 cfg = wbsr.defaultConfig();
 
-[frequencySearch, channelizedSignals, identifications, dsdStreams, report] = wbsr.pipeline.previewPsdRecognitionFile(sourcePath, cfg);
+[frequencySearch, channelizedSignals, identifications, decoderStreams, report] = ...
+    wbsr.pipeline.previewPsdRecognitionFile(sourcePath, cfg);
 
 fprintf('Capture: %.6f MHz center, %.3f MS/s, %.3f s\n', ...
     report.capture.centerFrequencyHz / 1e6, report.capture.sampleRateHz / 1e6, report.processedDurationSec);
@@ -32,7 +34,7 @@ fprintf('Channel inspection: all %d candidates, %.3f s total\n', report.processe
 for candidateIndex = 1:numel(identifications)
     channelizedSignal = channelizedSignals(candidateIndex);
     identification = identifications(candidateIndex);
-    dsdStream = dsdStreams(candidateIndex);
+    decoderStream = decoderStreams(candidateIndex);
     fprintf('\nCandidate #%d: %.6f MHz coarse center, %.1f dB above floor\n', ...
         identification.candidateRank, channelizedSignal.centerRfFrequencyHz / 1e6, identification.candidatePowerAboveFloorDb);
     fprintf('  Channel parameters: %.6f MHz carrier, %.1f Hz residual offset, %.1f kHz 99%% occupied bandwidth\n', ...
@@ -72,20 +74,30 @@ for candidateIndex = 1:numel(identifications)
             fprintf('  TETRA SCH/S: system %d, frame %d, slot %d, communication type %d\n', ...
                 identification.protocolParameters.systemCode, identification.protocolParameters.frameNumber, ...
                 identification.protocolParameters.slotNumber, identification.protocolParameters.communicationType);
+        elseif strcmp(identification.standard, 'TETRA_TMO')
+            fprintf('  TETRA BSCH: colour code %d, frame %d, slot %d, MCC/MNC %d/%d\n', ...
+                identification.protocolParameters.colourCode, identification.protocolParameters.frameNumber, ...
+                identification.protocolParameters.slotNumber, identification.protocolParameters.mcc, ...
+                identification.protocolParameters.mnc);
         end
     end
 
-    if dsdStream.ready
-        fprintf('  DSD input: %s, %.1f kS/s, %s, %d samples\n', ...
-            dsdStream.streamType, dsdStream.sampleRateHz / 1e3, dsdStream.sampleFormat, dsdStream.sampleCount);
+    if decoderStream.ready && strcmp(decoderStream.streamType, 'hard_decision_bits')
+        fprintf('  Backend input: %s, %.1f kbit/s, %s, %d bits\n', ...
+            decoderStream.streamType, decoderStream.bitRateHz / 1e3, ...
+            decoderStream.externalBitFormat, decoderStream.bitCount);
+    elseif decoderStream.ready
+        fprintf('  Backend input: %s, %.1f kS/s, %s, %d samples\n', ...
+            decoderStream.streamType, decoderStream.sampleRateHz / 1e3, ...
+            decoderStream.sampleFormat, decoderStream.sampleCount);
     else
-        fprintf('  DSD input: not generated (%s)\n', dsdStream.reason);
+        fprintf('  Backend input: not generated (%s)\n', decoderStream.reason);
     end
 end
 
-[decoderResults, decoderReport] = wbsr.dsd.decode(dsdStreams, cfg.dsd, cfg.dsdFme);
-fprintf('\nDSD-FME: %d started, %d decoded audio, %d skipped, %.3f s\n', ...
-    decoderReport.fmeStartedCount, ...
+[decoderResults, decoderReport] = wbsr.decoder.decode(decoderStreams, cfg.dsd, cfg.dsdFme, cfg.tetraKit);
+fprintf('\nDecoders: %d DSD-FME, %d tetra-kit started, %d decoded audio, %d skipped, %.3f s\n', ...
+    decoderReport.fmeStartedCount, decoderReport.tetraKitStartedCount, ...
     decoderReport.decodedAudioCount, decoderReport.skippedCount, decoderReport.elapsedSec);
 if ~isempty(decoderReport.runDirectory)
     fprintf('  Run directory: %s\n', decoderReport.runDirectory);
@@ -100,8 +112,14 @@ for resultIndex = 1:numel(decoderResults)
     end
     fprintf('  Candidate #%d %s [%s]: %s\n', result.candidateRank, result.standard, backendLabel, result.status);
     if result.decodedAudioReady
-        fprintf('    DSD input: %s\n', result.inputWavPath);
-        fprintf('    Decoded voice: %s\n', result.decodedWavPath);
+        if ~isempty(result.inputWavPath)
+            fprintf('    DSD input: %s\n', result.inputWavPath);
+        else
+            fprintf('    TMO input: %s\n', result.inputBitPath);
+        end
+        for audioIndex = 1:numel(result.decodedWavPaths)
+            fprintf('    Decoded voice: %s\n', result.decodedWavPaths{audioIndex});
+        end
         fprintf('    Decoder log: %s\n', result.logPath);
     elseif ~isempty(result.reason)
         fprintf('    Reason: %s\n', result.reason);
