@@ -13,7 +13,7 @@ stream.centerRfFrequencyHz = 432.234110e6;
 stream.sampleRateHz = 48e3;
 stream.samples = int16(repmat([-24000; -8000; 8000; 24000], 120, 1));
 
-inputWavPath = wbsr.dsd.writeInputWav(stream, outputDirectory);
+inputWavPath = sigproc.decoder.dsd.writeInputWav(stream, outputDirectory);
 wavInfo = audioinfo(inputWavPath);
 [readSamples, readSampleRateHz] = audioread(inputWavPath, 'native');
 

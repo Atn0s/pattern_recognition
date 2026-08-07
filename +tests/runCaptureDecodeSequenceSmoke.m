@@ -1,6 +1,6 @@
 function result = runCaptureDecodeSequenceSmoke()
 %RUNCAPTUREDECODESEQUENCESMOKE 验证两包模拟采集与独立进程DSD联动。
-%
+
 % 本机TCP服务模拟CH9364命令回显和有限payload。每个payload包含相同的
 % 合成DMR语音同步；假DSD后端生成固定非零WAV，不依赖真实设备或FME。
 
@@ -30,7 +30,7 @@ mockServer.UserData = mockState;
 configureCallback(mockServer, 'terminator', @handleMockCommand);
 pause(0.1);
 
-captureConfig = wbsr.capture.defaultProbeConfig();
+captureConfig = sigproc.capture.defaultConfig();
 captureConfig.connection.deviceIpAddress = '127.0.0.1';
 captureConfig.connection.devicePort = mockServerPort;
 captureConfig.connection.connectTimeoutSec = 2;
@@ -45,7 +45,7 @@ captureConfig.output.filePrefix = 'integration';
 captureConfig.runtime.printProgress = false;
 requestedPackageCount = 2;
 
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 cfg.search.dcGuardHalfWidthHz = 2e3;
 cfg.search.edgeGuardWidthHz = 2e3;
 cfg.frequencySearch.minimumPowerAboveFloorDb = 10;
@@ -58,7 +58,7 @@ cfg.runtime.captureQueuePollIntervalSec = 0.02;
 cfg.dsdFme.executablePath = fakeFmePath;
 
 [completedCaptures, packageResults, runReport] = ...
-    wbsr.pipeline.runCaptureDecodeSequence(captureConfig, requestedPackageCount, cfg);
+    workflows.captureDecodeSequence(captureConfig, requestedPackageCount, cfg);
 
 assert(mockServer.UserData.requestCount == requestedPackageCount);
 assert(mockServer.UserData.configurationCommandCount == 5);
@@ -152,7 +152,7 @@ end
 
 function [payloadBytes, sampleCount, sampleRateHz] = makeDmrPayload()
 % 192 kS/s宽带经2倍DDC得到识别入口使用的96 kS/s窄带。
-protocol = wbsr.recognition.dmr.protocol();
+protocol = sigproc.recognition.dmr.protocol();
 sampleRateHz = 192e3;
 samplesPerSymbol = sampleRateHz / protocol.symbolRateHz;
 symbolCount = 1440;

@@ -5,7 +5,7 @@ projectRoot = fileparts(fileparts(mfilename('fullpath')));
 bitPath = fullfile(projectRoot, 'tetra_tmo', 'artifacts', '12-04-29_423375kHz.bits');
 referenceWavPath = fullfile(projectRoot, 'tetra_tmo', 'artifacts', 'tetra_kit', ...
     '12-04-29_423375kHz_usage22.wav');
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 requiredPaths = {bitPath; referenceWavPath; cfg.tetraKit.decoderExecutablePath; ...
     cfg.tetraKit.recorderExecutablePath};
 if ~all(cellfun(@isfile, requiredPaths))
@@ -23,7 +23,7 @@ stream = makeTetraTmoStream(logical(inputBits));
 outputRoot = [tempname '_tetra_kit_real'];
 outputCleanup = onCleanup(@() removeDirectoryIfPresent(outputRoot));
 cfg.tetraKit.outputRoot = outputRoot;
-[decoderResult, decoderReport] = wbsr.tetraKit.decode(stream, cfg.tetraKit);
+[decoderResult, decoderReport] = sigproc.decoder.tetraKit.decode(stream, cfg.tetraKit);
 
 assert(strcmp(decoderResult.status, 'decoded'));
 assert(decoderResult.started);
@@ -55,7 +55,7 @@ result.audioMatchesReference = true;
 end
 
 function stream = makeTetraTmoStream(bits)
-stream = wbsr.decoder.emptyInputStream();
+stream = sigproc.decoder.emptyInputStream();
 stream.ready = true;
 stream.candidateRank = 1;
 stream.standard = 'TETRA_TMO';

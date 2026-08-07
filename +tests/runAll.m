@@ -1,7 +1,9 @@
 function results = runAll()
-%RUNALL 运行当前正式识别链路的全部回归测试。
+%RUNALL 运行当前正式识别链路的全部日常回归测试。
 
 results = struct();
+results.decodeFileWorkflowSmoke = tests.runDecodeFileWorkflowSmoke();
+results.packageSpectrumVizSmoke = tests.runPackageSpectrumVizSmoke();
 results.ch9364CaptureSourceSmoke = tests.runCh9364CaptureSourceSmoke();
 results.rawIqSourceSmoke = tests.runRawIqSourceSmoke();
 results.wholeFilePsdSmoke = tests.runWholeFilePsdSmoke();
@@ -19,7 +21,8 @@ results.multiCandidateRecognitionSmoke = tests.runMultiCandidateRecognitionSmoke
 results.dsdInputWavSmoke = tests.runDsdInputWavSmoke();
 results.dsdBackendSmoke = tests.runDsdBackendSmoke();
 results.decoderBackendRoutingSmoke = tests.runDecoderBackendRoutingSmoke();
+results.tetraKitInputStreamSeamSmoke = tests.runTetraKitInputStreamSeamSmoke();
 results.tetraKitRealDecodeSmoke = tests.runTetraKitRealDecodeSmoke();
-fprintf(['WBSR tests passed: input, PSD/DDC, six-mode recognition, decoder streams, ' ...
-    'DSD-FME, and tetra-kit adapters\n']);
+fprintf(['Signal processing tests passed: input, PSD/DDC, six-mode recognition, ' ...
+    'decoder streams, DSD-FME, and tetra-kit adapters\n']);
 end

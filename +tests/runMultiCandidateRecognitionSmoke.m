@@ -17,11 +17,12 @@ sourcePath = [tempname, '.bvsp'];
 deleteSourceWhenDone = onCleanup(@() delete(sourcePath));
 writeBvspFile(sourcePath, widebandIq, sampleRateHz, centerFrequencyHz, 800e3);
 
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 cfg.runtime.printProgress = false;
 cfg.display.showFigure = false;
 cfg.frequencySearch.minimumPowerAboveFloorDb = 35;
-[frequencySearch, channelizedSignals, identifications, decoderStreams, report] = wbsr.pipeline.previewPsdRecognitionFile(sourcePath, cfg);
+[frequencySearch, channelizedSignals, identifications, decoderStreams, report] = ...
+    workflows.internal.analyzeFile(sourcePath, cfg);
 
 assert(frequencySearch.candidateCount == 2);
 assert(numel(channelizedSignals) == frequencySearch.candidateCount);

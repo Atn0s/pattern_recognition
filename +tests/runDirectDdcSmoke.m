@@ -45,7 +45,7 @@ end
 
 function [outputIq, report] = runDdcChunks(capture, candidate, ddcConfig, testIq, chunkBoundaries)
 % 每个调用可返回任意数量的窄带样点，测试端只负责按输出坐标拼接。
-state = wbsr.extraction.directDdcInit(capture, candidate, ddcConfig);
+state = sigproc.extraction.directDdcInit(capture, candidate, ddcConfig);
 expectedOutputSampleCount = floor(numel(testIq) / state.decimationFactor);
 outputIq = complex(single(zeros(expectedOutputSampleCount, 1)));
 writtenOutputSampleCount = 0;
@@ -57,14 +57,14 @@ for chunkIndex = 1:numel(chunkBoundaries) - 1
     iqChunk.sourceSampleStart = uint64(sourceSampleStart);
     iqChunk.sourceSampleEnd = uint64(sourceSampleEnd);
 
-    [state, channelizedChunk] = wbsr.extraction.directDdcFeed(state, iqChunk);
+    [state, channelizedChunk] = sigproc.extraction.directDdcFeed(state, iqChunk);
     newOutputSampleCount = numel(channelizedChunk.iq);
     outputIndices = writtenOutputSampleCount + (1:newOutputSampleCount);
     outputIq(outputIndices) = channelizedChunk.iq;
     writtenOutputSampleCount = writtenOutputSampleCount + newOutputSampleCount;
 end
 
-[~, channelizedTail, report] = wbsr.extraction.directDdcFlush(state);
+[~, channelizedTail, report] = sigproc.extraction.directDdcFlush(state);
 tailOutputSampleCount = numel(channelizedTail.iq);
 tailOutputIndices = writtenOutputSampleCount + (1:tailOutputSampleCount);
 outputIq(tailOutputIndices) = channelizedTail.iq;

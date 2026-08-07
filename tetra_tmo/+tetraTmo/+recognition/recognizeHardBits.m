@@ -2,7 +2,7 @@ function tetraResult = recognizeHardBits(hardDecision, receiverConfig)
 %RECOGNIZEHARDBITS 以首个通过 CRC 的 BSCH 快速确认 TETRA TMO。
 %
 % hardDecision 沿用 tetraTmo.phy.recoverHardBits 的 logical 列向量和
-% 零基半开范围。输出顶层字段与 +wbsr 各协议 recognize 结果一致。
+% 零基半开范围。输出顶层字段与 sigproc 各协议 recognize 结果一致。
 
 protocol = tetraTmo.recognition.protocol();
 [syncHits, searchReport] = tetraTmo.recognition.findSyncHits(hardDecision.bits, receiverConfig);

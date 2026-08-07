@@ -13,8 +13,8 @@ iq = exp(1j * 2 * pi * 850 * sampleIndex / sampleRateHz);
 iq = iq + 0.01 * (randn(sampleCount, 1) + 1j * randn(sampleCount, 1));
 channelizedSignal = makeChannelizedSignal(complex(single(iq)), sampleRateHz);
 
-cfg = wbsr.defaultConfig();
-identification = wbsr.recognition.identifyChannelizedSignal(channelizedSignal, cfg.recognition);
+cfg = sigproc.defaultConfig();
+identification = sigproc.recognition.identify(channelizedSignal, cfg.recognition);
 assert(strcmp(identification.status, 'unknown'));
 assert(strcmp(identification.standard, 'UNKNOWN'));
 assert(identification.recognitionImplemented);
@@ -33,7 +33,7 @@ assert(~isfield(identification, 'modulationFamily'));
 % 很小的离散杂散。99%净功率带宽应保留主谱，不能退回最外侧频点跨度。
 knownOccupiedBandwidthHz = 8e3;
 bandwidthProbeIq = makeBandwidthProbe(sampleRateHz, 0.50, knownOccupiedBandwidthHz);
-bandwidthEstimate = wbsr.recognition.estimateChannelParameters(bandwidthProbeIq, sampleRateHz, 18e3, ...
+bandwidthEstimate = sigproc.recognition.estimateChannelParameters(bandwidthProbeIq, sampleRateHz, 18e3, ...
     cfg.recognition.channelEstimate.frameOverlapRatio);
 assert(abs(bandwidthEstimate.centerFrequencyOffsetHz) < 150);
 assert(abs(bandwidthEstimate.estimatedBandwidthHz - knownOccupiedBandwidthHz) < 250);
@@ -41,15 +41,15 @@ assert(bandwidthEstimate.frameOverlapRatio == 0.2);
 assert(bandwidthEstimate.frameCount == 14);
 assert(strcmp(bandwidthEstimate.method, 'welch_noise_subtracted_99_percent_obw'));
 
-dsdStream = wbsr.dsd.makeInputStream(channelizedSignal, identification);
+dsdStream = sigproc.decoder.dsd.makeInputStream(channelizedSignal, identification);
 assert(~dsdStream.ready);
 assert(strcmp(dsdStream.reason, 'no_protocol_validation'));
 assert(isempty(dsdStream.samples));
 
 % 未确认流必须在FME程序检查和输出目录创建之前停止。
 dsdConfig = makeDsdConfig(tempname);
-fmeConfig.executablePath = fullfile(tempdir, 'wbsr_missing_dsd_fme');
-[decoderResults, decoderReport] = wbsr.dsd.decode(dsdStream, dsdConfig, fmeConfig);
+fmeConfig.executablePath = fullfile(tempdir, 'missing_dsd_fme');
+[decoderResults, decoderReport] = sigproc.decoder.dsd.decode(dsdStream, dsdConfig, fmeConfig);
 assert(strcmp(decoderResults.status, 'skipped'));
 assert(strcmp(decoderResults.reason, 'no_protocol_validation'));
 assert(decoderReport.startedCount == 0);

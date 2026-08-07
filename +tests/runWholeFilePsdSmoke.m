@@ -15,7 +15,7 @@ toneIq = exp(1j * single(2 * pi * toneFrequencyOffsetHz / capture.sampleRateHz) 
 noiseIq = single(0.02 / sqrt(2)) * complex(single(randn(sourceSampleCount, 1)), single(randn(sourceSampleCount, 1)));
 testIq = single(toneIq) + noiseIq;
 
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 cfg.frequencySearch.nfft = 1024;
 assert(cfg.frequencySearch.frameOverlapRatio == 0.2);
 cfg.frequencySearch.minimumPowerAboveFloorDb = 12;
@@ -46,7 +46,7 @@ referencePowerLinear = fftshift(referencePowerTwosidedLinear);
 maximumPwelchDifferenceDb = max(abs(pow2db(referencePowerLinear) - referencePsd.averagePowerDb));
 assert(maximumPwelchDifferenceDb < 5e-5);
 
-frequencySearch = wbsr.detection.findPsdCandidates(capture, referencePsd, cfg.search, cfg.frequencySearch);
+frequencySearch = sigproc.spectrum.findCandidates(capture, referencePsd, cfg.search, cfg.frequencySearch);
 assert(frequencySearch.candidateCount >= 1);
 assert(abs(frequencySearch.candidates(1).centerFrequencyOffsetHz - toneFrequencyOffsetHz) <= referencePsd.frequencyBinSpacingHz);
 
@@ -54,7 +54,7 @@ assert(abs(frequencySearch.candidates(1).centerFrequencyOffsetHz - toneFrequency
 flatPsd = referencePsd;
 flatPsd.averagePowerLinear(:) = 1;
 flatPsd.averagePowerDb(:) = 0;
-emptySearch = wbsr.detection.findPsdCandidates(capture, flatPsd, cfg.search, cfg.frequencySearch);
+emptySearch = sigproc.spectrum.findCandidates(capture, flatPsd, cfg.search, cfg.frequencySearch);
 assert(emptySearch.candidateCount == 0);
 assert(isempty(emptySearch.candidates));
 
@@ -68,7 +68,7 @@ end
 
 function [wholeFilePsd, report] = runPsdChunks(capture, frequencySearchConfig, testIq, chunkBoundaries)
 % chunkBoundaries 使用零基半开源坐标，故意与 Welch Frame 边界无关。
-state = wbsr.spectrum.wholeFilePsdInit(capture, frequencySearchConfig);
+state = sigproc.spectrum.wholeFilePsdInit(capture, frequencySearchConfig);
 
 for chunkIndex = 1:numel(chunkBoundaries) - 1
     sourceSampleStart = chunkBoundaries(chunkIndex);
@@ -76,8 +76,8 @@ for chunkIndex = 1:numel(chunkBoundaries) - 1
     iqChunk.iq = testIq(sourceSampleStart + 1:sourceSampleEnd);
     iqChunk.sourceSampleStart = uint64(sourceSampleStart);
     iqChunk.sourceSampleEnd = uint64(sourceSampleEnd);
-    state = wbsr.spectrum.wholeFilePsdFeed(state, iqChunk);
+    state = sigproc.spectrum.wholeFilePsdFeed(state, iqChunk);
 end
 
-[~, wholeFilePsd, report] = wbsr.spectrum.wholeFilePsdFinish(state);
+[~, wholeFilePsd, report] = sigproc.spectrum.wholeFilePsdFinish(state);
 end

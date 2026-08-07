@@ -30,7 +30,7 @@ writeFakeRecorder(fakeRecorderPath, fixtureRawPath);
 assert(system(sprintf('chmod u+x "%s" "%s" "%s"', ...
     fakeFmePath, fakeDecoderPath, fakeRecorderPath)) == 0);
 
-streams = repmat(wbsr.decoder.emptyInputStream(), 5, 1);
+streams = repmat(sigproc.decoder.emptyInputStream(), 5, 1);
 streams(1) = makeDsdStream();
 streams(2) = makeTetraTmoStream();
 streams(3).candidateRank = 3;
@@ -43,7 +43,7 @@ streams(5) = makeTetraTmoStream();
 streams(5).candidateRank = 5;
 streams(5).backendHint = 'dsd-fme';
 
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 dsdConfig = cfg.dsd;
 dsdConfig.outputRoot = fullfile(testRootDirectory, 'decoder output');
 fmeConfig.executablePath = fakeFmePath;
@@ -55,7 +55,7 @@ tetraKitConfig.recorderStartupDelaySec = 0.05;
 tetraKitConfig.recorderDrainDelaySec = 0.05;
 tetraKitConfig.recorderStopTimeoutSec = 2;
 
-[decoderResults, decoderReport] = wbsr.decoder.decode( ...
+[decoderResults, decoderReport] = sigproc.decoder.decode( ...
     streams, dsdConfig, fmeConfig, tetraKitConfig);
 
 assert(strcmp(decoderResults(1).backend, 'fme'));
@@ -93,7 +93,7 @@ failedDsdConfig = dsdConfig;
 failedDsdConfig.outputRoot = fullfile(testRootDirectory, 'failed decoder output');
 failedTetraKitConfig = tetraKitConfig;
 failedTetraKitConfig.decoderExecutablePath = '/usr/bin/false';
-[failedResult, failedReport] = wbsr.decoder.decode( ...
+[failedResult, failedReport] = sigproc.decoder.decode( ...
     streams(2), failedDsdConfig, fmeConfig, failedTetraKitConfig);
 assert(strcmp(failedResult.backend, 'tetra-kit'));
 assert(strcmp(failedResult.status, 'failed'));
@@ -110,7 +110,7 @@ result.decodedAudioCount = decoderReport.decodedAudioCount;
 end
 
 function stream = makeDsdStream()
-stream = wbsr.decoder.emptyInputStream();
+stream = sigproc.decoder.emptyInputStream();
 stream.ready = true;
 stream.candidateRank = 1;
 stream.standard = 'DMR';
@@ -125,7 +125,7 @@ stream.reason = '';
 end
 
 function stream = makeTetraTmoStream()
-stream = wbsr.decoder.emptyInputStream();
+stream = sigproc.decoder.emptyInputStream();
 stream.ready = true;
 stream.candidateRank = 2;
 stream.standard = 'TETRA_TMO';

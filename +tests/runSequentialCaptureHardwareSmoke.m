@@ -8,7 +8,7 @@ mkdir(testRootDirectory);
 removeTestDirectoryWhenDone = onCleanup(@() rmdir(testRootDirectory, 's'));
 sequenceDirectory = fullfile(testRootDirectory, 'sequence');
 
-captureConfig = wbsr.capture.defaultProbeConfig();
+captureConfig = sigproc.capture.defaultConfig();
 captureConfig.receiver.sampleRateHz = 15.36e6;
 captureConfig.receiver.analogBandwidthHz = 15.36e6;
 captureConfig.capture.durationSec = 1024000 / captureConfig.receiver.sampleRateHz;
@@ -16,7 +16,7 @@ captureConfig.output.filePrefix = 'hardware_smoke';
 captureConfig.runtime.printProgress = false;
 requestedPackageCount = 2;
 
-[completedCaptures, sequenceReport] = wbsr.capture.runSequentialCapture( ...
+[completedCaptures, sequenceReport] = sigproc.capture.runSequence( ...
     captureConfig, requestedPackageCount, sequenceDirectory);
 
 expectedSampleCount = uint64(1024000);
@@ -31,7 +31,7 @@ queueFiles = dir(sequenceReport.queueFilePattern);
 queueFiles = queueFiles(queueOrder);
 assert(numel(queueFiles) == requestedPackageCount);
 
-defaultConfig = wbsr.defaultConfig();
+defaultConfig = sigproc.defaultConfig();
 for packageIndex = 1:requestedPackageCount
     completedCapture = completedCaptures(packageIndex);
     assert(completedCapture.packageIndex == packageIndex);
@@ -43,7 +43,7 @@ for packageIndex = 1:requestedPackageCount
     assert(completedCapture.sourceSampleEnd == expectedSampleCount);
     assert(completedCapture.payloadBytes == uint64(4) * expectedSampleCount);
 
-    capture = wbsr.io.captureInfo(completedCapture.capturePath, defaultConfig.io);
+    capture = sigproc.io.captureInfo(completedCapture.capturePath, defaultConfig.io);
     assert(capture.sampleCount == expectedSampleCount);
     assert(capture.sampleRateHz == captureConfig.receiver.sampleRateHz);
     assert(capture.analogBandwidthHz == captureConfig.receiver.analogBandwidthHz);

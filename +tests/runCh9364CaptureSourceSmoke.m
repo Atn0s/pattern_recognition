@@ -26,11 +26,11 @@ deleteTextDirectoryWhenDone = onCleanup(@() rmdir(textDirectory, 's'));
 textSourcePath = fullfile(textDirectory, 'Ch9364_20260728T105230_F2459.5Mhz_B800000Hz_R1000000HZ_L7.dat');
 writeCh9364TextCapture(textSourcePath, iCodes, qCodes);
 
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 assert(~isfield(cfg.io, 'iqScale'));
-capture = wbsr.io.captureInfo(sourcePath, cfg.io);
-canonicalCapture = wbsr.io.captureInfo(canonicalBvspPath, cfg.io);
-textCapture = wbsr.io.captureInfo(textSourcePath, cfg.io);
+capture = sigproc.io.captureInfo(sourcePath, cfg.io);
+canonicalCapture = sigproc.io.captureInfo(canonicalBvspPath, cfg.io);
+textCapture = sigproc.io.captureInfo(textSourcePath, cfg.io);
 
 assert(strcmp(capture.sourceFormat, 'ch9364-capture-ci12'));
 assert(strcmp(capture.sampleFormat, 'ci12-lsb-in-u16-le'));
@@ -85,9 +85,9 @@ fclose(fileId);
 
 wasRejected = false;
 try
-    wbsr.io.captureInfo(textDatPath, ioConfig);
+    sigproc.io.captureInfo(textDatPath, ioConfig);
 catch exception
-    wasRejected = strcmp(exception.identifier, 'wbsr:io:captureInfo:UnsupportedDatFormat');
+    wasRejected = strcmp(exception.identifier, 'sigproc:io:captureInfo:UnsupportedDatFormat');
 end
 assert(wasRejected);
 end
@@ -160,13 +160,13 @@ function iq = readWholeCapture(capture, ioConfig, chunkDurationSec)
 % chunkDurationSec 只改变每次 fread 的复数 sample 数，不改变最终结果。
 readConfig = ioConfig;
 readConfig.chunkDurationSec = chunkDurationSec;
-source = wbsr.io.fileSourceInit(capture, readConfig);
-closeSourceWhenDone = onCleanup(@() wbsr.io.fileSourceClose(source));
+source = sigproc.io.fileSourceInit(capture, readConfig);
+closeSourceWhenDone = onCleanup(@() sigproc.io.fileSourceClose(source));
 
 iq = complex(single(zeros(double(capture.sampleCount), 1)));
 sourceEnded = false;
 while ~sourceEnded
-    [source, iqChunk, sourceEnded] = wbsr.io.fileSourceRead(source);
+    [source, iqChunk, sourceEnded] = sigproc.io.fileSourceRead(source);
     if isempty(iqChunk)
         continue;
     end

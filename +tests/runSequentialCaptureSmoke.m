@@ -21,7 +21,7 @@ mockServer.UserData = mockState;
 configureCallback(mockServer, 'terminator', @handleMockCommand);
 pause(0.1);
 
-captureConfig = wbsr.capture.defaultProbeConfig();
+captureConfig = sigproc.capture.defaultConfig();
 captureConfig.connection.deviceIpAddress = '127.0.0.1';
 captureConfig.connection.devicePort = mockServerPort;
 captureConfig.connection.connectTimeoutSec = 2;
@@ -34,7 +34,7 @@ captureConfig.output.filePrefix = 'mock_capture';
 captureConfig.runtime.printProgress = false;
 requestedPackageCount = 3;
 
-[completedCaptures, sequenceReport] = wbsr.capture.runSequentialCapture( ...
+[completedCaptures, sequenceReport] = sigproc.capture.runSequence( ...
     captureConfig, requestedPackageCount, sequenceDirectory);
 
 expectedSampleCount = uint64(1024);
@@ -52,7 +52,7 @@ queueFiles = dir(sequenceReport.queueFilePattern);
 queueFiles = queueFiles(queueOrder);
 assert(numel(queueFiles) == requestedPackageCount);
 
-defaultConfig = wbsr.defaultConfig();
+defaultConfig = sigproc.defaultConfig();
 for packageIndex = 1:requestedPackageCount
     completedCapture = completedCaptures(packageIndex);
     assert(completedCapture.packageIndex == packageIndex);
@@ -64,7 +64,7 @@ for packageIndex = 1:requestedPackageCount
     assert(completedCapture.sourceSampleEnd == expectedSampleCount);
     assert(completedCapture.payloadBytes == expectedPayloadBytes);
 
-    capture = wbsr.io.captureInfo(completedCapture.capturePath, defaultConfig.io);
+    capture = sigproc.io.captureInfo(completedCapture.capturePath, defaultConfig.io);
     assert(capture.sampleCount == expectedSampleCount);
     assert(capture.fileBytes == expectedPayloadBytes + uint64(112));
     assert(capture.sampleRateHz == captureConfig.receiver.sampleRateHz);
@@ -108,9 +108,9 @@ end
 function assertInvalidPackageCountRejected(captureConfig)
 wasRejected = false;
 try
-    wbsr.capture.runSequentialCapture(captureConfig, 0);
+    sigproc.capture.runSequence(captureConfig, 0);
 catch exception
-    wasRejected = strcmp(exception.identifier, 'wbsr:capture:runSequentialCapture:InvalidPackageCount');
+    wasRejected = strcmp(exception.identifier, 'sigproc:capture:runSequence:InvalidPackageCount');
 end
 assert(wasRejected);
 end

@@ -14,7 +14,7 @@ normalizedChannels = normalizePcm(interleavedChannels);
 iq = complex(normalizedChannels(:, 1), normalizedChannels(:, 2));
 sampleCount = uint64(size(normalizedChannels, 1));
 
-% 字段名和单位与 +wbsr DDC 输出保持一致，使该实验接收机可以直接
+% 字段名和单位与 sigproc DDC 输出保持一致，使该实验接收机可以直接
 % 替换 WAV 边界为主线 channelizedSignal 而不改动硬判决接口。
 channelizedSignal.candidateRank = 1;
 channelizedSignal.candidatePowerAboveFloorDb = NaN;

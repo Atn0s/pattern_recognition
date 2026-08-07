@@ -1,12 +1,12 @@
 # TETRA TMO 独立实验链路
 
-本目录暂时独立于 `+wbsr` 主线，用于验证 TETRA TMO 的完整离线解码链路。当前已经完成
+本目录暂时独立于 `+sigproc` 主线，用于验证 TETRA TMO 的完整离线解码链路。当前已经完成
 从单个 25 kHz TMO 信道的复数 IQ 恢复硬判决 bit、以首个 SB 的 BSCH CRC16 快速确认
 TMO，并导出 Osmocom `tetra-rx` 和 tetra-kit `decoder -i` 默认使用的 unpacked
 bitstream。该 bitstream 已进一步通过 tetra-kit 完成 BSCH、TCH/S 和未加密语音输出
 的端到端验证。
 
-上述识别、hard-bit 算法和离线 tetra-kit 进程适配器现已迁入 `+wbsr` 主线；本目录
+上述识别、hard-bit 算法和离线 tetra-kit 进程适配器现已迁入 `+sigproc` 主线；本目录
 继续作为可复现实验和 Golden Reference 保留。完整 Lower MAC、业务信道译码和
 TETRA ACELP 仍由外部 tetra-kit 完成，主线负责严格路由、进程生命周期和 WAV 汇总。
 
@@ -78,7 +78,7 @@ CPLUS_INCLUDE_PATH="$PWD/../rapidjson-1.1.0/include" ./build.sh
 
 ## 当前边界
 
-- 已验证算法和离线后端现已迁入 `+wbsr`；本目录继续保留为独立 Golden Reference。
+- 已验证算法和离线后端现已迁入 `+sigproc`；本目录继续保留为独立 Golden Reference。
 - 输入必须已经选择并基本居中到一个 TETRA 25 kHz 信道；宽带载波搜索和 DDC 继续沿用主线。
 - 当前实现是离线 Golden Reference，使用 `resample`、RRC 和
   `comm.SymbolSynchronizer`；后续确认算法参数后再拆分成增量 `init/feed/flush`。

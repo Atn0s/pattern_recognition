@@ -5,11 +5,11 @@ if nargin < 1
     sourcePath = '/home/lzkj/lzkj_workspace/DMR_signal/3.bvsp';
 end
 
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 cfg.runtime.maxDurationSec = 0.2;
 cfg.runtime.printProgress = false;
 cfg.display.showFigure = false;
-[frequencySearch, channelizedSignal, report] = wbsr.pipeline.previewPsdDdcFile(sourcePath, cfg);
+[frequencySearch, channelizedSignal, report] = workflows.internal.previewPsdDdc(sourcePath, cfg);
 
 assert(frequencySearch.candidateCount >= 1);
 assert(report.selectedCandidateRank == 1);

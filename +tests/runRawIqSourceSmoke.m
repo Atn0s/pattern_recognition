@@ -22,8 +22,8 @@ manifest.centerFrequencyHz = centerFrequencyHz;
 manifest.sampleCount = numel(expectedIq);
 writeManifest(manifestPath, manifest);
 
-cfg = wbsr.defaultConfig();
-capture = wbsr.io.captureInfo(sourcePath, cfg.io);
+cfg = sigproc.defaultConfig();
+capture = sigproc.io.captureInfo(sourcePath, cfg.io);
 
 assert(strcmp(capture.sourceFormat, 'rawiq-ci16'));
 assert(strcmp(capture.sampleFormat, 'ci16-le'));
@@ -75,13 +75,13 @@ function iq = readWholeCapture(capture, ioConfig, chunkDurationSec)
 % chunkDurationSec只改变一次fread的复数sample数，不改变源样点序列。
 readConfig = ioConfig;
 readConfig.chunkDurationSec = chunkDurationSec;
-source = wbsr.io.fileSourceInit(capture, readConfig);
-closeSourceWhenDone = onCleanup(@() wbsr.io.fileSourceClose(source));
+source = sigproc.io.fileSourceInit(capture, readConfig);
+closeSourceWhenDone = onCleanup(@() sigproc.io.fileSourceClose(source));
 
 iq = complex(single(zeros(double(capture.sampleCount), 1)));
 sourceEnded = false;
 while ~sourceEnded
-    [source, iqChunk, sourceEnded] = wbsr.io.fileSourceRead(source);
+    [source, iqChunk, sourceEnded] = sigproc.io.fileSourceRead(source);
     if isempty(iqChunk)
         continue;
     end
@@ -97,9 +97,9 @@ writeManifest(manifestPath, manifest);
 
 wasRejected = false;
 try
-    wbsr.io.captureInfo(sourcePath, ioConfig);
+    sigproc.io.captureInfo(sourcePath, ioConfig);
 catch exception
-    wasRejected = strcmp(exception.identifier, 'wbsr:io:captureInfo:RawIqSampleCountMismatch');
+    wasRejected = strcmp(exception.identifier, 'sigproc:io:captureInfo:RawIqSampleCountMismatch');
 end
 assert(wasRejected);
 end

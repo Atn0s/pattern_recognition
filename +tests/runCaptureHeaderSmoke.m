@@ -19,7 +19,7 @@ interleavedCodes(2:2:end) = qCodes;
 rawWords = uint16(mod(interleavedCodes, 4096));
 payloadBytes = uint64(2 * numel(rawWords));
 
-headerBytes = wbsr.capture.makeCh9364Header( ...
+headerBytes = sigproc.capture.makeHeader( ...
     headerTemplatePath, ...
     payloadBytes, ...
     sampleRateHz, ...
@@ -32,11 +32,11 @@ fwrite(fileId, headerBytes, 'uint8');
 fwrite(fileId, rawWords, 'uint16');
 clear closeFileWhenDone;
 
-cfg = wbsr.defaultConfig();
-capture = wbsr.io.captureInfo(sourcePath, cfg.io);
-source = wbsr.io.fileSourceInit(capture, cfg.io);
-closeSourceWhenDone = onCleanup(@() wbsr.io.fileSourceClose(source));
-[~, iqChunk, sourceEnded] = wbsr.io.fileSourceRead(source);
+cfg = sigproc.defaultConfig();
+capture = sigproc.io.captureInfo(sourcePath, cfg.io);
+source = sigproc.io.fileSourceInit(capture, cfg.io);
+closeSourceWhenDone = onCleanup(@() sigproc.io.fileSourceClose(source));
+[~, iqChunk, sourceEnded] = sigproc.io.fileSourceRead(source);
 
 expectedIq = complex(single(iCodes / 2048), single(qCodes / 2048));
 assert(capture.sampleRateHz == sampleRateHz);
@@ -54,14 +54,14 @@ end
 
 function assertOversizedRequestRejected()
 % 已知会拖死设备的请求必须在建立TCP连接前由主机拒绝。
-captureConfig = wbsr.capture.defaultProbeConfig();
+captureConfig = sigproc.capture.defaultConfig();
 captureConfig.capture.durationSec = 4;
 
 wasRejected = false;
 try
-    wbsr.capture.probeFiniteCapture(captureConfig);
+    sigproc.capture.probe(captureConfig);
 catch exception
-    wasRejected = strcmp(exception.identifier, 'wbsr:capture:probeFiniteCapture:RequestExceedsVerifiedPayload');
+    wasRejected = strcmp(exception.identifier, 'sigproc:capture:probe:RequestExceedsVerifiedPayload');
 end
 assert(wasRejected);
 end

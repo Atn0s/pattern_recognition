@@ -3,12 +3,12 @@ function result = runTetraTmoRecognitionSmoke()
 
 verifyDirectDibitMapping();
 
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 frequencyOffsetHz = 730;
 [channelizedSignal, expectedSyncBurstCount, expectedBsch] = ...
     synthesizeTmoDownlink(cfg.recognition.tetraTmo, frequencyOffsetHz);
 [identification, hardDecision] = ...
-    wbsr.recognition.identifyChannelizedSignal(channelizedSignal, cfg.recognition);
+    sigproc.recognition.identify(channelizedSignal, cfg.recognition);
 
 assert(strcmp(identification.status, 'confirmed'));
 assert(strcmp(identification.standard, 'TETRA_TMO'));
@@ -32,7 +32,7 @@ assert(identification.protocolParameters.bschCrcResidual == hex2dec('1D0F'));
 assert(identification.protocolParameters.mandatoryBschMapping);
 assert(~identification.protocolParameters.dmoConflictDetected);
 
-decoderStream = wbsr.decoder.makeInputStream(channelizedSignal, identification, hardDecision);
+decoderStream = sigproc.decoder.makeInputStream(channelizedSignal, identification, hardDecision);
 assert(decoderStream.ready);
 assert(strcmp(decoderStream.standard, 'TETRA_TMO'));
 assert(strcmp(decoderStream.backendHint, 'tetra-kit'));
@@ -48,7 +48,7 @@ assert(~decoderStream.directPcmCompatible);
 
 outputPath = [tempname '.bits'];
 outputCleanup = onCleanup(@() deleteIfPresent(outputPath));
-writeReport = wbsr.decoder.writeUnpackedHardBits(outputPath, decoderStream);
+writeReport = sigproc.decoder.tetraKit.writeInputFile(outputPath, decoderStream);
 fileId = fopen(outputPath, 'rb');
 fileCleanup = onCleanup(@() fclose(fileId));
 writtenBits = fread(fileId, inf, '*uint8');
@@ -58,8 +58,8 @@ assert(isequal(writtenBits, uint8(decoderStream.bits)));
 
 % TMO stream 不能误入 DSD 适配器；真实 tetra-kit 进程由独立回归验证。
 dsdConfig.outputRoot = tempname;
-fmeConfig.executablePath = fullfile(tempdir, 'wbsr_missing_dsd_fme');
-[decoderResult, decoderReport] = wbsr.dsd.decode(decoderStream, dsdConfig, fmeConfig);
+fmeConfig.executablePath = fullfile(tempdir, 'missing_dsd_fme');
+[decoderResult, decoderReport] = sigproc.decoder.dsd.decode(decoderStream, dsdConfig, fmeConfig);
 assert(strcmp(decoderResult.status, 'skipped'));
 assert(strcmp(decoderResult.reason, 'stream_backend_is_not_dsd_fme'));
 assert(decoderReport.startedCount == 0);
@@ -81,7 +81,7 @@ function verifyDirectDibitMapping()
 phaseOffsetRad = 0.19;
 idealDifferentialPhaseRad = repmat([pi / 4; 3 * pi / 4; -pi / 4; -3 * pi / 4], 12, 1);
 transitionAmplitude = ones(size(idealDifferentialPhaseRad));
-[bits, estimatedPhaseOffsetRad] = wbsr.recognition.tetra.tmo.mapDifferentialPhaseToBits( ...
+[bits, estimatedPhaseOffsetRad] = sigproc.recognition.tetra_tmo.mapDifferentialPhaseToBits( ...
     idealDifferentialPhaseRad + phaseOffsetRad, transitionAmplitude, 'STANDARD');
 expectedBits = repmat(logical([0; 0; 0; 1; 1; 0; 1; 1]), 12, 1);
 
@@ -90,8 +90,8 @@ assert(abs(wrapToPi(estimatedPhaseOffsetRad - phaseOffsetRad)) < 1e-12);
 end
 
 function [signal, expectedSyncBurstCount, expectedBsch] = synthesizeTmoDownlink(receiverConfig, frequencyOffsetHz)
-protocol = wbsr.recognition.tetra.tmo.protocol();
-sequences = wbsr.recognition.tetra.tmo.trainingSequences();
+protocol = sigproc.recognition.tetra_tmo.protocol();
+sequences = sigproc.recognition.tetra_tmo.trainingSequences();
 rng(118);
 slotCount = 48;
 normalTrainingStartBitIndex = 245;

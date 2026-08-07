@@ -8,10 +8,16 @@ addpath(projectRoot);
 % 清单使它与采集文件进入完全相同的 PSD、DDC、识别和后端路由入口。
 sourcePath = fullfile(projectRoot, 'tetra_tmo', 'artifacts', 'synthesized_6mode_2.5MHz.rawiq');
 
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 
-[frequencySearch, channelizedSignals, identifications, decoderStreams, report] = ...
-    wbsr.pipeline.previewPsdRecognitionFile(sourcePath, cfg);
+[fileResult, fileReport] = workflows.decodeFile(sourcePath, cfg);
+frequencySearch = fileReport.analysis.frequencySearch;
+channelizedSignals = fileReport.analysis.channelizedSignals;
+identifications = fileReport.analysis.identifications;
+decoderStreams = fileReport.analysis.decoderStreams;
+report = fileReport.analysis.report;
+decoderResults = fileReport.decoderResults;
+decoderReport = fileReport.decoder;
 
 fprintf('Capture: %.6f MHz center, %.3f MS/s, %.3f s\n', ...
     report.capture.centerFrequencyHz / 1e6, report.capture.sampleRateHz / 1e6, report.processedDurationSec);
@@ -95,7 +101,6 @@ for candidateIndex = 1:numel(identifications)
     end
 end
 
-[decoderResults, decoderReport] = wbsr.decoder.decode(decoderStreams, cfg.dsd, cfg.dsdFme, cfg.tetraKit);
 fprintf('\nDecoders: %d DSD-FME, %d tetra-kit started, %d decoded audio, %d skipped, %.3f s\n', ...
     decoderReport.fmeStartedCount, decoderReport.tetraKitStartedCount, ...
     decoderReport.decodedAudioCount, decoderReport.skippedCount, decoderReport.elapsedSec);

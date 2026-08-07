@@ -1,12 +1,12 @@
 function result = runDpmrRecognitionSmoke()
 %RUNDPMRRECOGNITIONSMOKE 验证dPMR双极性、CCH保护块和DSD输入边界。
 
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 expectedFrameNumber = 2;
 expectedCommunicationMode = 3;
 expectedCommunicationFormat = 2;
 channelizedSignal = synthesizeDpmrChannel(expectedFrameNumber, expectedCommunicationMode, expectedCommunicationFormat);
-identification = wbsr.recognition.identifyChannelizedSignal(channelizedSignal, cfg.recognition);
+identification = sigproc.recognition.identify(channelizedSignal, cfg.recognition);
 
 assert(strcmp(identification.status, 'confirmed'));
 assert(strcmp(identification.standard, 'dPMR'));
@@ -17,7 +17,7 @@ assert(identification.protocolParameters.communicationMode == expectedCommunicat
 assert(identification.protocolParameters.communicationFormat == expectedCommunicationFormat);
 assert(~identification.protocolParameters.polarityInverted);
 
-dsdStream = wbsr.dsd.makeInputStream(channelizedSignal, identification);
+dsdStream = sigproc.decoder.dsd.makeInputStream(channelizedSignal, identification);
 assert(dsdStream.ready);
 assert(dsdStream.directPcmCompatible);
 assert(dsdStream.sampleRateHz == 48e3);
@@ -28,7 +28,7 @@ assert(~dsdStream.polarityInverted);
 % 的极性约定，并确认极性状态能够到达DSD适配边界。
 invertedChannelizedSignal = channelizedSignal;
 invertedChannelizedSignal.iq = conj(channelizedSignal.iq);
-invertedIdentification = wbsr.recognition.identifyChannelizedSignal(invertedChannelizedSignal, cfg.recognition);
+invertedIdentification = sigproc.recognition.identify(invertedChannelizedSignal, cfg.recognition);
 
 assert(strcmp(invertedIdentification.status, 'confirmed'));
 assert(strcmp(invertedIdentification.standard, 'dPMR'));
@@ -38,14 +38,14 @@ assert(invertedIdentification.protocolParameters.communicationMode == expectedCo
 assert(invertedIdentification.protocolParameters.communicationFormat == expectedCommunicationFormat);
 assert(invertedIdentification.protocolParameters.polarityInverted);
 
-invertedDsdStream = wbsr.dsd.makeInputStream(invertedChannelizedSignal, invertedIdentification);
+invertedDsdStream = sigproc.decoder.dsd.makeInputStream(invertedChannelizedSignal, invertedIdentification);
 assert(invertedDsdStream.ready);
 assert(invertedDsdStream.polarityInverted);
 
 informationBits = integerToBits(hex2dec('A5'), 8);
-codewordBits = wbsr.recognition.dpmr.hamming12_8Encode(informationBits);
+codewordBits = sigproc.recognition.dpmr.hamming12_8Encode(informationBits);
 codewordBits(7) = ~codewordBits(7);
-decodedCodeword = wbsr.recognition.dpmr.decodeHamming12_8(codewordBits);
+decodedCodeword = sigproc.recognition.dpmr.decodeHamming12_8(codewordBits);
 assert(decodedCodeword.valid);
 assert(decodedCodeword.correctedBitCount == 1);
 assert(isequal(decodedCodeword.informationBits, informationBits));
@@ -59,7 +59,7 @@ result.invertedPolarityConfirmed = invertedIdentification.protocolParameters.pol
 end
 
 function signal = synthesizeDpmrChannel(frameNumber, communicationMode, communicationFormat)
-protocol = wbsr.recognition.dpmr.protocol();
+protocol = sigproc.recognition.dpmr.protocol();
 sampleRateHz = 96e3;
 samplesPerSymbol = sampleRateHz / protocol.symbolRateHz;
 symbolCount = 720;
@@ -96,17 +96,17 @@ signal = makeChannelizedSignal(iq, sampleRateHz, 446e6, protocol.nominalChannelB
 end
 
 function airBits = encodeCch(informationBits)
-crcValue = wbsr.recognition.dpmr.crc7(informationBits);
+crcValue = sigproc.recognition.dpmr.crc7(informationBits);
 protectedBits = [informationBits; integerToBits(crcValue, 7)];
 encodedBits = false(72, 1);
 for blockIndex = 1:6
     firstInformationBit = (blockIndex - 1) * 8 + 1;
     firstCodewordBit = (blockIndex - 1) * 12 + 1;
     encodedBits(firstCodewordBit:firstCodewordBit + 11) = ...
-        wbsr.recognition.dpmr.hamming12_8Encode(protectedBits(firstInformationBit:firstInformationBit + 7));
+        sigproc.recognition.dpmr.hamming12_8Encode(protectedBits(firstInformationBit:firstInformationBit + 7));
 end
 airBits = reshape(reshape(encodedBits, 12, 6).', [], 1);
-airBits = xor(airBits, wbsr.recognition.dpmr.scramblingSequence(72));
+airBits = xor(airBits, sigproc.recognition.dpmr.scramblingSequence(72));
 end
 
 function bits = integerToBits(value, width)

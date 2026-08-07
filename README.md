@@ -1,4 +1,4 @@
-# WBSR MATLAB prototype
+# 宽带信号快速识别与解码 MATLAB 原型
 
 本仓库实现宽带 IQ 文件中的候选发现、信道化、六种空口模式快速确认和统一
 语音解码。当前正式链路为：
@@ -46,27 +46,30 @@ tests.synthesizeSixModeCompositeFixture( ...
 [`examples/preview_psd_ddc.m`](examples/preview_psd_ddc.m) 中的 `sourcePath`。
 不要在采集程序仍在写文件时启动分析。
 
-只调用库而不启动外部解码器：
+## 公共任务入口
+
+项目只公开两个 workflow，对应两个 example：
 
 ```matlab
-cfg = wbsr.defaultConfig();
-cfg.display.showFigure = false;
-
-[frequencySearch, channelizedSignals, identifications, decoderStreams, report] = ...
-    wbsr.pipeline.previewPsdRecognitionFile(sourcePath, cfg);
+cfg = sigproc.defaultConfig();
+[fileResult, fileReport] = workflows.decodeFile(sourcePath, cfg);
 ```
 
-随后可显式调用：
+该入口完成 PSD 搜索、全部候选 Direct DDC、六模式识别、严格后端路由和语音解码。
+完整诊断数据位于 `fileReport.analysis`、`fileReport.decoderResults` 和
+`fileReport.decoder`。
+
+CH9364 连续采集与解码使用：
 
 ```matlab
-[decoderResults, decoderReport] = wbsr.decoder.decode( ...
-    decoderStreams, cfg.dsd, cfg.dsdFme, cfg.tetraKit);
+captureConfig = sigproc.capture.defaultConfig();
+cfg = sigproc.defaultConfig();
+[completedCaptures, packageResults, runReport] = ...
+    workflows.captureDecodeSequence(captureConfig, requestedPackageCount, cfg);
 ```
 
-因此当前有三个入口层级：人工离线入口是 `examples/preview_psd_ddc.m`，只做
-识别和后端输入构造的库入口是 `wbsr.pipeline.previewPsdRecognitionFile`，严格
-外部后端分流入口是 `wbsr.decoder.decode`。连续采集入口仍是
-`examples/capture_decode_ch9364_sequence.m`。
+`workflows.internal.*` 是两个公共任务复用的内部步骤，不作为用户入口。
+领域能力由 `sigproc.*` 提供；兼容 API 与历史 identifier 已移除。
 
 ## 输入格式
 
@@ -117,8 +120,9 @@ startup;
 results = tests.runAll();
 ```
 
-当前包含 18 项日常回归，覆盖输入、PSD、Direct DDC、六模式协议确认、边界决策、
-严格后端路由以及真实 tetra-kit 语音。另有一项约 62 MiB 的六路合成显式验收：
+当前日常回归覆盖输入、领域能力、两个公共任务、PSD、Direct DDC、
+六模式协议确认、边界决策、严格后端路由以及真实 tetra-kit 语音。另有一项约 62 MiB
+的六路合成显式验收：
 
 ```matlab
 result = tests.runSixModeCompositeRecognitionSmoke();

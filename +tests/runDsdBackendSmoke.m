@@ -19,7 +19,7 @@ writeFakeFme(fakeFmePath, fixtureVoiceWavPath);
 chmodCommand = sprintf('chmod u+x "%s"', fakeFmePath);
 assert(system(chmodCommand) == 0);
 
-stream = wbsr.decoder.emptyInputStream();
+stream = sigproc.decoder.emptyInputStream();
 stream.ready = true;
 stream.candidateRank = 0;
 stream.standard = '';
@@ -44,7 +44,7 @@ end
 dsdConfig.outputRoot = fullfile(testRootDirectory, 'decoder output');
 fmeConfig.executablePath = fakeFmePath;
 
-[decoderResults, decoderReport] = wbsr.dsd.decode(streams, dsdConfig, fmeConfig);
+[decoderResults, decoderReport] = sigproc.decoder.dsd.decode(streams, dsdConfig, fmeConfig);
 
 assert(all(strcmp({decoderResults.backend}, 'fme')));
 assert(all(strcmp({decoderResults.status}, 'decoded')));

@@ -11,10 +11,10 @@ if ~isfile(inputPath)
 end
 
 channelizedSignal = readStereoIqWav(inputPath, 423.375e6, 25e3);
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 [identification, hardDecision] = ...
-    wbsr.recognition.identifyChannelizedSignal(channelizedSignal, cfg.recognition);
-decoderStream = wbsr.decoder.makeInputStream(channelizedSignal, identification, hardDecision);
+    sigproc.recognition.identify(channelizedSignal, cfg.recognition);
+decoderStream = sigproc.decoder.makeInputStream(channelizedSignal, identification, hardDecision);
 
 assert(strcmp(identification.status, 'confirmed'));
 assert(strcmp(identification.standard, 'TETRA_TMO'));
@@ -40,7 +40,7 @@ assert(isempty(decoderStream.samples));
 
 outputPath = [tempname '.bits'];
 outputCleanup = onCleanup(@() deleteIfPresent(outputPath));
-writeReport = wbsr.decoder.writeUnpackedHardBits(outputPath, decoderStream);
+writeReport = sigproc.decoder.tetraKit.writeInputFile(outputPath, decoderStream);
 fileId = fopen(outputPath, 'rb');
 fileCleanup = onCleanup(@() fclose(fileId));
 writtenBits = fread(fileId, inf, '*uint8');

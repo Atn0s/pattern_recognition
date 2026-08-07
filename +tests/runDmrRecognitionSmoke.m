@@ -4,10 +4,10 @@ function result = runDmrRecognitionSmoke()
 % 合成信号使用96 kS/s连续相位4FSK，并加入载频偏移和噪声。除连续
 % Voice/Data外，还验证只有一个Voice Sync的TDMA突发及完整相位覆盖。
 
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 
 voiceSignal = synthesizeDmrChannel('MS_VOICE', 0, 0, zeros(0, 1));
-voiceIdentification = wbsr.recognition.identifyChannelizedSignal(voiceSignal, cfg.recognition);
+voiceIdentification = sigproc.recognition.identify(voiceSignal, cfg.recognition);
 assert(strcmp(voiceIdentification.status, 'confirmed'));
 assert(strcmp(voiceIdentification.standard, 'DMR'));
 assert(strcmp(voiceIdentification.trafficType, 'VOICE'));
@@ -15,7 +15,7 @@ assert(strcmp(voiceIdentification.syncType, 'MS_VOICE'));
 assert(voiceIdentification.syncBitErrors <= cfg.recognition.dmr.maximumSyncBitErrors);
 assert(strcmp(voiceIdentification.validationType, 'strict_48_bit_voice_sync'));
 
-voiceStream = wbsr.dsd.makeInputStream(voiceSignal, voiceIdentification);
+voiceStream = sigproc.decoder.dsd.makeInputStream(voiceSignal, voiceIdentification);
 assert(voiceStream.ready);
 assert(voiceStream.directPcmCompatible);
 assert(voiceStream.sampleRateHz == 48e3);
@@ -24,7 +24,7 @@ assert(isa(voiceStream.samples, 'int16'));
 expectedColourCode = 4;
 expectedDataType = 1;
 dataSignal = synthesizeDmrChannel('MS_DATA', expectedColourCode, expectedDataType, zeros(0, 1));
-dataIdentification = wbsr.recognition.identifyChannelizedSignal(dataSignal, cfg.recognition);
+dataIdentification = sigproc.recognition.identify(dataSignal, cfg.recognition);
 assert(strcmp(dataIdentification.status, 'confirmed'));
 assert(strcmp(dataIdentification.standard, 'DMR'));
 assert(strcmp(dataIdentification.trafficType, 'DATA'));
@@ -37,19 +37,19 @@ assert(strcmp(dataIdentification.protocolParameters.dataTypeName, 'VOICE_LC_HEAD
 % Golay解码器仍能纠正3 bit，但10相位快速分类只接受最多2 bit，
 % 防止非线性镜像在纠错能力边界形成单次有效Slot Type。
 twoErrorDataSignal = synthesizeDmrChannel('MS_DATA', expectedColourCode, expectedDataType, [2; 11]);
-twoErrorIdentification = wbsr.recognition.identifyChannelizedSignal(twoErrorDataSignal, cfg.recognition);
+twoErrorIdentification = sigproc.recognition.identify(twoErrorDataSignal, cfg.recognition);
 assert(strcmp(twoErrorIdentification.status, 'confirmed'));
 assert(twoErrorIdentification.validationErrorCount == 2);
 
 threeErrorDataSignal = synthesizeDmrChannel('MS_DATA', expectedColourCode, expectedDataType, [2; 11; 19]);
-threeErrorIdentification = wbsr.recognition.identifyChannelizedSignal(threeErrorDataSignal, cfg.recognition);
+threeErrorIdentification = sigproc.recognition.identify(threeErrorDataSignal, cfg.recognition);
 assert(strcmp(threeErrorIdentification.status, 'unknown'));
 assert(strcmp(threeErrorIdentification.protocolParameters.dmrReason, 'dmr_sync_candidates_failed_protocol_validation'));
 
 % 真实移动台录制只有一个Voice Sync时，相位组必须跨TDMA空档并从
 % 非整数symbol起点稳定捕获，不能依靠后续360 ms重复同步补救。
 burstyVoiceSignal = synthesizeBurstyDmrVoiceChannel(6, 0.95);
-burstyVoiceIdentification = wbsr.recognition.identifyChannelizedSignal(burstyVoiceSignal, cfg.recognition);
+burstyVoiceIdentification = sigproc.recognition.identify(burstyVoiceSignal, cfg.recognition);
 assert(strcmp(burstyVoiceIdentification.status, 'confirmed'));
 assert(strcmp(burstyVoiceIdentification.standard, 'DMR'));
 assert(strcmp(burstyVoiceIdentification.syncType, 'MS_VOICE'));
@@ -60,15 +60,15 @@ assert(burstyVoiceIdentification.protocolParameters.timingPhaseCount == 10);
 phaseCoverage = verifyBurstyPhaseCoverage(cfg.recognition);
 
 informationBits = [false; true; false; false; false; false; false; true];
-codewordBits = wbsr.recognition.dmr.golay20_8Encode(informationBits);
+codewordBits = sigproc.recognition.dmr.golay20_8Encode(informationBits);
 codewordBits([2, 11, 19]) = ~codewordBits([2, 11, 19]);
-correctedSlotType = wbsr.recognition.dmr.decodeSlotType(codewordBits);
+correctedSlotType = sigproc.recognition.dmr.decodeSlotType(codewordBits);
 assert(correctedSlotType.valid);
 assert(correctedSlotType.correctedBitCount == 3);
 assert(isequal(correctedSlotType.informationBits, informationBits));
 
 codewordBits(20) = ~codewordBits(20);
-uncorrectableSlotType = wbsr.recognition.dmr.decodeSlotType(codewordBits);
+uncorrectableSlotType = sigproc.recognition.dmr.decodeSlotType(codewordBits);
 assert(~uncorrectableSlotType.valid);
 
 result.passed = true;
@@ -86,7 +86,7 @@ end
 
 function signal = synthesizeDmrChannel(syncName, colourCode, dataType, slotTypeErrorIndices)
 % slotTypeErrorIndices是需要翻转的20 bit Golay码字MATLAB下标；Voice忽略它。
-protocol = wbsr.recognition.dmr.protocol();
+protocol = sigproc.recognition.dmr.protocol();
 sampleRateHz = 96e3;
 samplesPerSymbol = sampleRateHz / protocol.symbolRateHz;
 symbolCount = 1440;
@@ -102,7 +102,7 @@ levels(syncFirstSymbolIndex:syncFirstSymbolIndex + 23) = syncDefinition.levels;
 if strcmp(syncDefinition.trafficType, 'DATA')
     informationValue = bitshift(uint16(colourCode), 4) + uint16(dataType);
     informationBits = bitget(informationValue, 8:-1:1) ~= 0;
-    slotTypeBits = wbsr.recognition.dmr.golay20_8Encode(informationBits);
+    slotTypeBits = sigproc.recognition.dmr.golay20_8Encode(informationBits);
     slotTypeBits(slotTypeErrorIndices) = ~slotTypeBits(slotTypeErrorIndices);
     slotTypeLevels = bitsToLevels(slotTypeBits);
     levels(syncFirstSymbolIndex - 5:syncFirstSymbolIndex - 1) = slotTypeLevels(1:5);
@@ -130,9 +130,9 @@ syncScores = zeros(size(selectedTimingPhasesSamples));
 
 for caseIndex = 1:numel(inputStartOffsetSamples)
     signal = synthesizeBurstyDmrVoiceChannel(inputStartOffsetSamples(caseIndex), deviationRatiosLinear(caseIndex));
-    symbolViews = wbsr.recognition.fsk4800SymbolViews(signal.iq, signal.sampleRateHz, 0, ...
+    symbolViews = sigproc.recognition.fsk4800SymbolViews(signal.iq, signal.sampleRateHz, 0, ...
         recognitionConfig.fsk4800.frontendLowpassCutoffHz);
-    phaseBankResults = wbsr.recognition.recognizeFsk4800PhaseBank(symbolViews, recognitionConfig);
+    phaseBankResults = sigproc.recognition.recognizeFsk4800PhaseBank(symbolViews, recognitionConfig);
 
     assert(phaseBankResults.dmr.validationPassed);
     assert(strcmp(phaseBankResults.dmr.syncType, 'MS_VOICE'));
@@ -152,7 +152,7 @@ end
 function signal = synthesizeBurstyDmrVoiceChannel(fractionalStartSamples, actualDeviationRatio)
 % 0.5秒录制包含60 ms周期的移动台突发，只有第三个突发携带Voice Sync。
 % fractionalStartSamples以96 kS/s IQ sample为单位；actualDeviationRatio无量纲。
-protocol = wbsr.recognition.dmr.protocol();
+protocol = sigproc.recognition.dmr.protocol();
 sampleRateHz = 96e3;
 samplesPerSymbol = sampleRateHz / protocol.symbolRateHz;
 symbolCount = round(0.5 * protocol.symbolRateHz);

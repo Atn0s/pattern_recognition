@@ -2,7 +2,7 @@
 projectRoot = fileparts(fileparts(mfilename('fullpath')));
 addpath(projectRoot);
 
-captureConfig = wbsr.capture.defaultProbeConfig();
+captureConfig = sigproc.capture.defaultConfig();
 
 % durationSec只表示单包RF采集时长；requestedPackageCount决定批次包数。
 captureConfig.receiver.sampleRateHz = 15.36e6;
@@ -15,7 +15,7 @@ captureConfig.output.directory = fullfile(projectRoot, 'artifacts', 'capture_dec
 captureConfig.output.filePrefix = 'ch9364';
 requestedPackageCount = 4;
 
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 % worker不绘图；批次结束后用轻量PSD结果显示汇总表和每包宽带频谱。
 cfg.display.showFigure = false;
 cfg.display.showCaptureDecodeSummary = true;
@@ -23,7 +23,7 @@ cfg.dsd.keepIntermediateFiles = false;
 cfg.runtime.printProgress = true;
 
 [completedCaptures, packageResults, runReport] = ...
-    wbsr.pipeline.runCaptureDecodeSequence(captureConfig, requestedPackageCount, cfg);
+    workflows.captureDecodeSequence(captureConfig, requestedPackageCount, cfg);
 
 fprintf('Completed captures: %d\n', numel(completedCaptures));
 fprintf('Processed packages: %d\n', numel(packageResults));

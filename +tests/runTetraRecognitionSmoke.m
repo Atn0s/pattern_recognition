@@ -1,11 +1,11 @@
 function result = runTetraRecognitionSmoke()
 %RUNTETRARECOGNITIONSMOKE 验证TETRA DMO DSB、SCH/S和停止输出行为。
 
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 expectedSlotNumber = 3;
 expectedFrameNumber = 7;
 channelizedSignal = synthesizeTetraDmoChannel(expectedSlotNumber, expectedFrameNumber);
-[identification, tetraTmoHardDecision] = wbsr.recognition.identifyChannelizedSignal(channelizedSignal, cfg.recognition);
+[identification, tetraTmoHardDecision] = sigproc.recognition.identify(channelizedSignal, cfg.recognition);
 
 assert(strcmp(identification.status, 'confirmed'));
 assert(strcmp(identification.standard, 'TETRA_DMO'));
@@ -17,12 +17,12 @@ assert(identification.protocolParameters.frameNumber == expectedFrameNumber);
 
 % DMO的SCH/S与TMO BSCH使用相容信道编码；TMO探针必须通过同一
 % 突发中的DMO固定字段识别这种结构性重叠，而不是形成ambiguous。
-[tetraTmoResult, ~] = wbsr.recognition.tetra.tmo.recognize(channelizedSignal, ...
+[tetraTmoResult, ~] = sigproc.recognition.tetra_tmo.recognize(channelizedSignal, ...
     identification.residualFrequencyOffsetHz, cfg.recognition.tetraTmo);
 assert(~tetraTmoResult.validationPassed);
 assert(strcmp(tetraTmoResult.reason, 'tetra_tmo_candidates_rejected_as_tetra_dmo_dsb'));
 
-decoderStream = wbsr.decoder.makeInputStream(channelizedSignal, identification, tetraTmoHardDecision);
+decoderStream = sigproc.decoder.makeInputStream(channelizedSignal, identification, tetraTmoHardDecision);
 assert(~decoderStream.ready);
 assert(~decoderStream.directPcmCompatible);
 assert(isempty(decoderStream.samples));
@@ -30,8 +30,8 @@ assert(isempty(decoderStream.bits));
 assert(strcmp(decoderStream.reason, 'tetra_dmo_has_no_dsd_decoder'));
 
 dsdConfig = makeDsdConfig(tempname);
-fmeConfig.executablePath = fullfile(tempdir, 'wbsr_missing_dsd_fme');
-[decoderResults, decoderReport] = wbsr.dsd.decode(decoderStream, dsdConfig, fmeConfig);
+fmeConfig.executablePath = fullfile(tempdir, 'missing_dsd_fme');
+[decoderResults, decoderReport] = sigproc.decoder.dsd.decode(decoderStream, dsdConfig, fmeConfig);
 assert(strcmp(decoderResults.status, 'skipped'));
 assert(strcmp(decoderResults.reason, 'tetra_dmo_has_no_dsd_decoder'));
 assert(decoderReport.startedCount == 0);
@@ -51,7 +51,7 @@ dsdConfig.outputRoot = outputRoot;
 end
 
 function signal = synthesizeTetraDmoChannel(slotNumber, frameNumber)
-protocol = wbsr.recognition.tetra.protocol();
+protocol = sigproc.recognition.tetra_dmo.protocol();
 rng(91);
 
 slotBits = logical(randi([0 1], protocol.slotBitCount, 1));
@@ -93,7 +93,7 @@ informationBits(13:14) = integerToBits(slotNumber - 1, 2);
 informationBits(15:19) = integerToBits(frameNumber, 5);
 informationBits(20:21) = integerToBits(0, 2);
 
-type2Bits = [informationBits; wbsr.recognition.tetra.blockCodeParity(informationBits); false(4, 1)];
+type2Bits = [informationBits; sigproc.recognition.tetra_dmo.blockCodeParity(informationBits); false(4, 1)];
 motherBits = logical(convenc(type2Bits.', poly2trellis(5, [31 27 35 33])).');
 puncturePattern = repmat(logical([1 1 0 0 1 0 0 0]).', 40, 1);
 type3Bits = motherBits(puncturePattern);
@@ -103,7 +103,7 @@ for bitIndex = 1:120
     airBitIndex = 1 + mod(11 * bitIndex, 120);
     airBits(airBitIndex) = type3Bits(bitIndex);
 end
-airBits = xor(airBits, wbsr.recognition.tetra.scramblingSequence(120));
+airBits = xor(airBits, sigproc.recognition.tetra_dmo.scramblingSequence(120));
 end
 
 function bits = integerToBits(value, width)

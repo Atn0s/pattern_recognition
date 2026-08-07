@@ -7,7 +7,7 @@
 ## 1. 当前结论
 
 对
-[`previewPsdRecognitionFile.m`](../../+wbsr/+pipeline/previewPsdRecognitionFile.m)
+[`analyzeFile.m`](../../+workflows/+internal/analyzeFile.m)
 运行 `matlab.codetools.requiredFilesAndProducts` 后，正式识别链路依赖：
 
 | 产品 | 当前用途 |
@@ -28,7 +28,7 @@ Sensor Fusion and Tracking Toolbox 已随 CFAR、Region 和 Tracker 实验链路
 | 能力 | 当前调用 | 代码位置 |
 |---|---|---|
 | 周期 Hann 窗 | `hann(..., 'periodic')` | 整段 PSD、窄带参数和显示 |
-| Welch 分段 PSD | `spectrogram(..., 'psd')` | `wbsr.spectrum`、参数估计 |
+| Welch 分段 PSD | `spectrogram(..., 'psd')` | `sigproc.spectrum`、参数估计 |
 | 频率候选 | `findpeaks` | `findPsdCandidates`、同步搜索 |
 | 99% 占用带宽 | `obw` | `estimateChannelParameters` |
 | 重采样 | `resample` | 4FSK 鉴频、TETRA |

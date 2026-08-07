@@ -4,11 +4,11 @@ function result = runP25RecognitionSmoke()
 % 合成信号使用96 kS/s连续相位C4FM，并在NID空口序列中插入一个
 % Status Dibit。识别必须恢复NAC、合法DUID并通过BCH与附加parity。
 
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 expectedNac = hex2dec('293');
 expectedDuid = 5;
 channelizedSignal = synthesizeP25Channel(expectedNac, expectedDuid);
-identification = wbsr.recognition.identifyChannelizedSignal(channelizedSignal, cfg.recognition);
+identification = sigproc.recognition.identify(channelizedSignal, cfg.recognition);
 
 assert(strcmp(identification.status, 'confirmed'));
 assert(strcmp(identification.standard, 'P25_PHASE1'));
@@ -22,7 +22,7 @@ assert(identification.validationErrorCount == 0);
 assert(strcmp(identification.protocolParameters.timingRecoveryMethod, 'fixed_integer_phase_bank'));
 assert(identification.protocolParameters.timingPhaseCount == 10);
 
-dsdStream = wbsr.dsd.makeInputStream(channelizedSignal, identification);
+dsdStream = sigproc.decoder.dsd.makeInputStream(channelizedSignal, identification);
 assert(dsdStream.ready);
 assert(dsdStream.directPcmCompatible);
 assert(dsdStream.sampleRateHz == 48e3);
@@ -35,7 +35,7 @@ assert(strcmp(knownNidText, '001010010011011111111000100001010001010010101011101
 
 fiveErrorNidBits = knownNidBits;
 fiveErrorNidBits([2, 11, 27, 44, 63]) = ~fiveErrorNidBits([2, 11, 27, 44, 63]);
-correctedNid = wbsr.recognition.p25.decodeNid(fiveErrorNidBits, cfg.recognition.p25.maximumNidBitErrors);
+correctedNid = sigproc.recognition.p25.decodeNid(fiveErrorNidBits, cfg.recognition.p25.maximumNidBitErrors);
 assert(correctedNid.valid);
 assert(correctedNid.correctedBitCount == 5);
 assert(correctedNid.nac == hex2dec('293'));
@@ -43,11 +43,11 @@ assert(correctedNid.duid == 7);
 
 sixErrorNidBits = fiveErrorNidBits;
 sixErrorNidBits(64) = ~sixErrorNidBits(64);
-rejectedNid = wbsr.recognition.p25.decodeNid(sixErrorNidBits, cfg.recognition.p25.maximumNidBitErrors);
+rejectedNid = sigproc.recognition.p25.decodeNid(sixErrorNidBits, cfg.recognition.p25.maximumNidBitErrors);
 assert(~rejectedNid.valid);
 assert(rejectedNid.correctedBitCount == 6);
 
-reservedDuidNid = wbsr.recognition.p25.decodeNid(makeNidBits(hex2dec('293'), 2), cfg.recognition.p25.maximumNidBitErrors);
+reservedDuidNid = sigproc.recognition.p25.decodeNid(makeNidBits(hex2dec('293'), 2), cfg.recognition.p25.maximumNidBitErrors);
 assert(~reservedDuidNid.valid);
 assert(strcmp(reservedDuidNid.duidName, 'RESERVED'));
 
@@ -60,7 +60,7 @@ result.dsdSampleRateHz = dsdStream.sampleRateHz;
 end
 
 function signal = synthesizeP25Channel(nac, duid)
-protocol = wbsr.recognition.p25.protocol();
+protocol = sigproc.recognition.p25.protocol();
 sampleRateHz = 96e3;
 samplesPerSymbol = sampleRateHz / protocol.symbolRateHz;
 symbolCount = 1440;

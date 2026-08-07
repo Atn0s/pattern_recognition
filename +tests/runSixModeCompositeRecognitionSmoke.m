@@ -18,11 +18,11 @@ outputPath = [tempname, '.rawiq'];
 deleteFixtureWhenDone = onCleanup(@() deleteFixture(outputPath));
 manifest = tests.synthesizeSixModeCompositeFixture(baseFixturePath, tmoSourcePath, outputPath);
 
-cfg = wbsr.defaultConfig();
+cfg = sigproc.defaultConfig();
 cfg.runtime.printProgress = false;
 cfg.display.showFigure = false;
 [frequencySearch, ~, identifications, decoderStreams, report] = ...
-    wbsr.pipeline.previewPsdRecognitionFile(outputPath, cfg);
+    workflows.internal.analyzeFile(outputPath, cfg);
 
 expectedFrequencyOffsetsHz = [-800e3; -400e3; -200e3; 200e3; 400e3; 800e3];
 expectedStandards = {'DMR'; 'P25_PHASE1'; 'TETRA_TMO'; 'dPMR'; 'NXDN96'; 'TETRA_DMO'};
