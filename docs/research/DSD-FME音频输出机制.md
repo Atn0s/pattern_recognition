@@ -1,5 +1,20 @@
 # DSD-FME 语音输出机制
 
+> **研究日期快照（2026-08-07）**
+>
+> 本文是对 DSD-FME 上游音频输出机制的研究记录，不是当前项目 API。上游版本相关行为与断言均为**待验证**，使用前应绑定具体 DSD-FME commit/version 复核。当前项目用法与架构请以 [`README.md`](../../README.md) 和 [`docs/architecture/整体架构设计.md`](../architecture/整体架构设计.md) 为准。
+
+## 当前项目 adapter 契约
+
+当前项目并不直接依赖本文所述 PulseAudio 播放链路，而是通过严格路由的 DSD-FME adapter 处理四种已确认的 4FSK 制式：
+
+- [`sigproc.decoder.makeInputStream`](../../+sigproc/+decoder/makeInputStream.m) 将非 TETRA TMO 结果交给 DSD 输入 adapter；
+- [`sigproc.decoder.dsd.makeInputStream`](../../+sigproc/+decoder/+dsd/makeInputStream.m) 仅为 `DMR`、`P25_PHASE1`、`dPMR`、`NXDN96` 构造 48 kHz、单声道、`int16` 鉴频 PCM；TETRA DMO 只分类，不生成 DSD 输入；
+- [`sigproc.decoder.decode`](../../+sigproc/+decoder/decode.m) 按 `ready + backendHint + standard` 严格路由，后端失败时不跨制式回退；
+- [`sigproc.decoder.dsd.decode`](../../+sigproc/+decoder/+dsd/decode.m) 写入输入 WAV 后调用 [`decodeWavWithFme`](../../+sigproc/+decoder/+dsd/decodeWavWithFme.m)，并通过 [`inspectDecodedWav`](../../+sigproc/+decoder/+dsd/inspectDecodedWav.m) 检查产物。
+
+因此，本文关于上游 stdout、UDP、OSS、PulseAudio、WAV 选项、缓冲、块大小和退出行为的描述，除非已针对项目实际使用的 DSD-FME 二进制版本复核，否则均应视为待验证的研究断言，而不是 adapter 保证。
+
 ## 一、整体流程：从信号到音频
 
 ```

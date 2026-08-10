@@ -1,11 +1,14 @@
 # 架构重构实现方案：围绕两个用户任务阶段化落地
 
-> 日期：2026-08-06
-> 状态：兼容迁移已实施；`+wbsr` 兼容层于 2026-08-07 后续破坏性阶段删除
-> 对应设计：[`../specs/2026-08-06-architecture-refactor-design.md`](../specs/2026-08-06-architecture-refactor-design.md)
+> **历史实施文档｜状态：已执行、已归档**
 >
-> 本文正文保留兼容迁移阶段的实施顺序与旧路径映射，当前运行架构不再提供
-> `wbsr.*` API 或 `wbsr:*` identifier。
+> 日期：2026-08-06
+>
+> 本文保留兼容迁移阶段的实施顺序、检查点和当时语义，不是当前 API 或待执行计划。文中的 `+wbsr`、`wbsr.*` 与 `wbsr:*` 均为已删除的旧路径/旧 identifier，不可作为当前调用接口。
+>
+> 当前入口与架构请参阅 [`README.md`](../../../README.md) 和 [`docs/architecture/整体架构设计.md`](../../architecture/整体架构设计.md)。
+>
+> 对应历史设计：[`../specs/2026-08-06-architecture-refactor-design.md`](../specs/2026-08-06-architecture-refactor-design.md)。兼容迁移已实施；`+wbsr` 兼容层于 2026-08-07 后续破坏性阶段删除。
 
 ## 1. 文档目的
 
