@@ -29,10 +29,10 @@ startup;
 run('examples/preview_psd_ddc.m');
 ```
 
-示例输入由 `examples/preview_psd_ddc.m` 中的 `sourcePath` 指定。默认使用本地生成且不纳入 Git 的六制式合成文件：
+示例输入由 `examples/preview_psd_ddc.m` 中的 `sourcePath` 指定。默认使用已纳入 Git 的六模式合成验收文件：
 
 ```text
-tetra_tmo/artifacts/synthesized_6mode_2.5MHz.rawiq
+audio_signals/fixtures/multimode/synthesized_6mode_2.5MHz.rawiq
 ```
 
 分析其他样本时修改 `sourcePath`；不要读取仍在写入的采集文件。
@@ -81,9 +81,9 @@ MATLAB 链路需要：
 
 4FSK 制式通过 DSD-FME 解码；TETRA TMO 通过 tetra-kit 解码；TETRA DMO 当前仅输出 SCH/S 参数。
 
-## 语音样本
+## 离线信号输入
 
-项目相关的 WAV/RAW 语音文件统一归档于 [`audio_signals/`](audio_signals/)，目录中包含来源清单和 SHA-256 校验值。文件按原始相对路径保存，便于追溯实验产物。
+项目支持的六种制式离线 I/Q 输入统一归档于 [`audio_signals/`](audio_signals/)，目录中包含来源清单、格式元数据和 SHA-256 校验值。`canonical/` 保存单制式原始或基准输入，`fixtures/` 保存可重复使用的多制式合成验收输入；解码语音、候选切片和运行目录等中间产物不进入该归档。
 
 ## 测试
 
@@ -94,7 +94,7 @@ startup;
 results = tests.runAll();
 ```
 
-运行约 62 MiB 的六制式合成验收：
+运行约 62 MiB 的六模式合成验收：
 
 ```matlab
 result = tests.runSixModeCompositeRecognitionSmoke();
@@ -108,12 +108,14 @@ checkcode('修改的文件.m', '-id')
 
 ## 文档
 
-- [项目总结](docs/项目总结.md)
+- [文档索引](docs/README.md)
+- [项目总结](docs/总结文档.md)
 - [整体架构设计](docs/architecture/整体架构设计.md)
-- [快速识别链路完整说明](docs/implementation/快速识别链路完整说明.md)
-- [连续采集与解码联动](docs/implementation/连续采集与解码联动.md)
-- [MATLAB 原型代码规范](docs/development/代码规范.md)
+- [快速识别链路](docs/implementation/快速识别链路完整说明.md)
+- [连续采集与解码](docs/implementation/连续采集与解码联动.md)
+
+完整的协议、工具箱、开发规范、研究和历史记录入口见[文档索引](docs/README.md)。
 
 ## 当前边界
 
-本项目是离线识别原型，不是完整协议栈或实时接收机。当前尚未完成持续 TETRA recorder 会话、跨 Chunk 通话归并、镜像及非线性产物去重，以及低信噪比、时钟偏差、衰落和同频叠加的统一标定。详见[项目总结](docs/项目总结.md)。
+本项目是离线识别原型，不是完整协议栈或实时接收机。当前尚未完成持续 TETRA recorder 会话、跨 Chunk 通话归并、镜像及非线性产物去重，以及低信噪比、时钟偏差、衰落和同频叠加的统一标定。详见[项目总结](docs/总结文档.md)。
