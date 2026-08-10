@@ -1,0 +1,3 @@
+# Treat collected audio assets as binary data.
+/audio_signals/**/*.wav binary
+/audio_signals/**/*.raw binary
