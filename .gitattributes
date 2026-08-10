@@ -1,3 +1,10 @@
-# Treat collected audio assets as binary data.
+# Treat collected signal payloads as binary data.
 /audio_signals/**/*.wav binary
 /audio_signals/**/*.raw binary
+/audio_signals/**/*.rawiq binary
+
+# Keep archive metadata portable across platforms.
+/audio_signals/**/*.json text eol=lf
+/audio_signals/*.tsv text eol=lf
+/audio_signals/*.md text eol=lf
+/audio_signals/SHA256SUMS text eol=lf

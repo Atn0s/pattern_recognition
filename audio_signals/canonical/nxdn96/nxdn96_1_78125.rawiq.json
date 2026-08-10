@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "description": "NXDN96 narrowband baseband IQ reference input",
+  "format": "ci16_le_interleaved_iq",
+  "sampleRateHz": 78125,
+  "analogBandwidthHz": 78125,
+  "centerFrequencyHz": 0,
+  "sampleCount": 2228224,
+  "durationSec": 28.5212672,
+  "protocol": "NXDN96",
+  "role": "canonical_input",
+  "archivePath": "audio_signals/canonical/nxdn96/nxdn96_1_78125.rawiq",
+  "sourceWorkspacePath": "matlab_docs/signal_data/nxdn96_1_78125.rawiq",
+  "sourceSha256": "644e40b1949b35349ad9087c6a0f161fec1adbf2e64ff4cc71e8e04a187d125a"
+}

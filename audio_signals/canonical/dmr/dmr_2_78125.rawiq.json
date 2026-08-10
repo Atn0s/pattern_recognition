@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "description": "DMR narrowband baseband IQ reference input",
+  "format": "ci16_le_interleaved_iq",
+  "sampleRateHz": 78125,
+  "analogBandwidthHz": 78125,
+  "centerFrequencyHz": 0,
+  "sampleCount": 4202496,
+  "durationSec": 53.7919488,
+  "protocol": "DMR",
+  "role": "canonical_input",
+  "archivePath": "audio_signals/canonical/dmr/dmr_2_78125.rawiq",
+  "sourceWorkspacePath": "python_docs/DMR_demo/data/dmr_2_78125.rawiq",
+  "sourceSha256": "f7963d12cd511b2d96c87bfe7ac5bcbaa58711ec3d4694adfdcdecc8c5078dcf"
+}

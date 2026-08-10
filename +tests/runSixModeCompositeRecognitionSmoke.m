@@ -1,28 +1,24 @@
 function result = runSixModeCompositeRecognitionSmoke()
-%RUNSIXMODECOMPOSITERECOGNITIONSMOKE 验证六路宽带合成输入中的 TMO。
+%RUNSIXMODECOMPOSITERECOGNITIONSMOKE 验证归档六模式宽带输入。
 %
-% 本项依赖本机五路 Golden Fixture 和公开 TMO WAV，会生成约 62 MiB
-% 临时 RAWIQ，因此作为显式验收运行，不加入日常 tests.runAll。
+% 本项直接读取约 62 MiB 的固定 RAWIQ，作为显式验收运行，不加入日常
+% tests.runAll。
 
 projectRoot = fileparts(fileparts(mfilename('fullpath')));
-baseFixturePath = '/home/lzkj/lzkj_workspace/matlab_docs/signal_data/synthesized_5sync_2.5MHz.rawiq';
-tmoSourcePath = fullfile(projectRoot, 'tetra_tmo', 'data', '12-04-29_423375kHz.wav');
-if ~isfile(baseFixturePath) || ~isfile([baseFixturePath, '.json']) || ~isfile(tmoSourcePath)
+fixturePath = fullfile(projectRoot, 'audio_signals', 'fixtures', 'multimode', ...
+    'synthesized_6mode_2.5MHz.rawiq');
+if ~isfile(fixturePath) || ~isfile([fixturePath, '.json'])
     result.passed = true;
     result.status = 'skipped';
-    result.reason = 'local_composite_fixture_sources_are_not_present';
+    result.reason = 'archived_six_mode_fixture_is_not_present';
     return;
 end
-
-outputPath = [tempname, '.rawiq'];
-deleteFixtureWhenDone = onCleanup(@() deleteFixture(outputPath));
-manifest = tests.synthesizeSixModeCompositeFixture(baseFixturePath, tmoSourcePath, outputPath);
 
 cfg = sigproc.defaultConfig();
 cfg.runtime.printProgress = false;
 cfg.display.showFigure = false;
 [frequencySearch, ~, identifications, decoderStreams, report] = ...
-    workflows.internal.analyzeFile(outputPath, cfg);
+    workflows.internal.analyzeFile(fixturePath, cfg);
 
 expectedFrequencyOffsetsHz = [-800e3; -400e3; -200e3; 200e3; 400e3; 800e3];
 expectedStandards = {'DMR'; 'P25_PHASE1'; 'TETRA_TMO'; 'dPMR'; 'NXDN96'; 'TETRA_DMO'};
@@ -64,20 +60,9 @@ result.passed = true;
 result.status = 'passed';
 result.candidateCount = frequencySearch.candidateCount;
 result.confirmedStandards = expectedStandards;
-result.tmoFrequencyOffsetHz = manifest.tmoFrequencyOffsetHz;
+result.tmoFrequencyOffsetHz = expectedFrequencyOffsetsHz(3);
 result.tmoBitCount = tmoStream.bitCount;
 result.tmoColourCode = tmoIdentification.protocolParameters.colourCode;
 result.tmoMcc = tmoIdentification.protocolParameters.mcc;
 result.tmoMnc = tmoIdentification.protocolParameters.mnc;
-clear deleteFixtureWhenDone;
-end
-
-function deleteFixture(outputPath)
-if isfile(outputPath)
-    delete(outputPath);
-end
-manifestPath = [outputPath, '.json'];
-if isfile(manifestPath)
-    delete(manifestPath);
-end
 end

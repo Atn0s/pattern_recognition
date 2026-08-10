@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "description": "P25 Phase 1 narrowband baseband IQ reference input",
+  "format": "ci16_le_interleaved_iq",
+  "sampleRateHz": 78125,
+  "analogBandwidthHz": 78125,
+  "centerFrequencyHz": 0,
+  "sampleCount": 1527808,
+  "durationSec": 19.5559424,
+  "protocol": "P25_PHASE1",
+  "role": "canonical_input",
+  "archivePath": "audio_signals/canonical/p25/p25_1_78125.rawiq",
+  "sourceWorkspacePath": "python_docs/DMR_demo/data/p25_1_78125.rawiq",
+  "sourceSha256": "8a633c8819a04ac5811f58bd67062c5d6ff5f0146ed12b04b8eb35c26a694df8"
+}

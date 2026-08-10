@@ -6,7 +6,8 @@ addpath(projectRoot);
 % sourcePath = '/home/lzkj/lzkj_workspace/capture/ch9364Capture.dat';
 % 默认六路 RAWIQ 保留 DMO，并在 -200 kHz 增加真实 TMO 下行；同名 JSON
 % 清单使它与采集文件进入完全相同的 PSD、DDC、识别和后端路由入口。
-sourcePath = fullfile(projectRoot, 'tetra_tmo', 'artifacts', 'synthesized_6mode_2.5MHz.rawiq');
+sourcePath = fullfile(projectRoot, 'audio_signals', 'fixtures', 'multimode', ...
+    'synthesized_6mode_2.5MHz.rawiq');
 
 cfg = sigproc.defaultConfig();
 

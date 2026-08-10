@@ -2,11 +2,12 @@ function result = runTetraTmoRealIqSmoke()
 %RUNTETRATMOREALIQSMOKE 验证公开真实 TMO IQ 的主线识别和 bitstream。
 
 projectRoot = fileparts(fileparts(mfilename('fullpath')));
-inputPath = fullfile(projectRoot, 'tetra_tmo', 'data', '12-04-29_423375kHz.wav');
+inputPath = fullfile(projectRoot, 'audio_signals', 'canonical', 'tetra-tmo', ...
+    '12-04-29_423375kHz.wav');
 if ~isfile(inputPath)
     result.passed = true;
     result.status = 'skipped';
-    result.reason = 'local_real_tmo_iq_is_not_present';
+    result.reason = 'archived_real_tmo_iq_is_not_present';
     return;
 end
 
