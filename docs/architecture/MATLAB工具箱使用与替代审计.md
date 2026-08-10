@@ -1,8 +1,11 @@
 # MATLAB 工具箱使用与替代审计
 
-> 更新时间：2026-07-30
+> 更新时间：2026-08-10
 >
-> 范围：清理后的正式 PSD/DDC/六种空口模式识别链路
+> 事实源：当前 [`+sigproc`](../../+sigproc)、[`+workflows`](../../+workflows)、
+> [`tests.runAll`](../../+tests/runAll.m) 与 [README](../../README.md)
+>
+> 范围：正式 PSD/DDC、五种制式/六种空口模式识别与两个公共任务入口
 
 ## 1. 当前结论
 
@@ -29,7 +32,7 @@ Sensor Fusion and Tracking Toolbox 已随 CFAR、Region 和 Tracker 实验链路
 |---|---|---|
 | 周期 Hann 窗 | `hann(..., 'periodic')` | 整段 PSD、窄带参数和显示 |
 | Welch 分段 PSD | `spectrogram(..., 'psd')` | `sigproc.spectrum`、参数估计 |
-| 频率候选 | `findpeaks` | `findPsdCandidates`、同步搜索 |
+| 频率候选 | `findpeaks` | `sigproc.spectrum.findCandidates`、各协议同步搜索 |
 | 99% 占用带宽 | `obw` | `estimateChannelParameters` |
 | 重采样 | `resample` | 4FSK 鉴频、TETRA |
 | FIR | `fir1` | 4FSK 鉴频低通 |
@@ -86,7 +89,7 @@ Viterbi 数学实现继续以工具箱为参考。
 
 以下内容没有直接可替代的单个 MathWorks 高层接口，或需要精确匹配协议位序：
 
-- 六种空口模式同步模板和空口位序；
+- 五种制式/六种空口模式的同步模板和空口位序；
 - dPMR shortened Hamming、加扰、交织和 CRC；
 - DMR Slot Type 的项目门限；
 - NXDN LICH、功能信道映射、CRC 和打孔布局；
@@ -116,22 +119,26 @@ Tracker 时间线可视化
 
 ## 7. Parallel Computing Toolbox
 
-正式链路当前保持串行确定性基线，没有依赖 Parallel Computing Toolbox。
+两个公共入口的依赖不同：
 
-可独立并行的潜在位置：
+| 公共入口 | 是否需要 Parallel Computing Toolbox | 原因 |
+|---|---|---|
+| `workflows.decodeFile` | 否 | 单文件的两遍读取、候选 DDC、识别和后端分发均为串行确定性路径 |
+| `workflows.captureDecodeSequence` | 是 | 使用 `parpool`、`parfeval` 和 `fetchOutputs`，让顺序采集生产者与文件解码消费者并发 |
 
-- 多文件批处理；
-- 多候选协议验证；
-- 参数网格和低信噪比蒙特卡洛测试。
+`captureDecodeSequence` 要求进程池；线程池会被明确拒绝，因为 Direct DDC 不能在当前
+线程池路径中运行。该入口默认建立一个本地 worker，目的不是并行拆分单个文件，而是在主
+MATLAB 进程采集下一包时，由 worker 解码已经完成的文件。
 
-不应直接拆分：
+即使安装了 Parallel Computing Toolbox，下列状态也不应直接拆分：
 
 - 同一个源文件的有序 Chunk 读取；
 - 单个 DDC 的 NCO 和滤波状态；
 - 单个符号同步器的连续状态；
-- 同一次 DSD-FME 运行目录写入。
+- 同一次 DSD-FME 或 tetra-kit 运行目录写入。
 
-只有串行结果固定、性能瓶颈测量完成并且并行不会改变输出顺序时，才应增加并行路径。
+若未来为 `decodeFile` 增加候选级并行，必须先固定串行结果、测量瓶颈，并保证输出顺序和
+数值契约不变。
 
 ## 8. 提交前检查
 
