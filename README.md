@@ -70,16 +70,23 @@ BVSP/RAWIQ 按 32768 归一化，CH9364 输入按 2048 归一化，下游统一�
 
 ## 解码后端与依赖
 
-MATLAB 链路需要：
+### MATLAB 环境
 
 - MATLAB
-- Signal Processing Toolbox
-- DSP System Toolbox
-- Communications Toolbox
-- DSD-FME（默认 `/usr/local/bin/dsd-fme`）
-- 项目固定版本的 tetra-kit `decoder/recorder`
+- [Signal Processing Toolbox](https://www.mathworks.com/products/signal.html)：Welch PSD、峰值搜索、滤波、重采样和占用带宽
+- [DSP System Toolbox](https://www.mathworks.com/products/dsp-system.html)：`dsp.DigitalDownConverter`
+- [Communications Toolbox](https://www.mathworks.com/products/communications.html)：BCH、卷积码/Viterbi、符号同步和 RRC
+- [Parallel Computing Toolbox](https://www.mathworks.com/products/parallel-computing.html)：仅 CH9364 采集/解码 workflow 的独立进程 worker 需要；单文件 `workflows.decodeFile` 不需要
 
-4FSK 制式通过 DSD-FME 解码；TETRA TMO 通过 tetra-kit 解码；TETRA DMO 当前仅输出 SCH/S 参数。
+### 外部语音后端
+
+| 后端 | 上游仓库 | 本项目用途 | 默认位置 |
+|---|---|---|---|
+| DSD-FME | [GitHub：lwvmobile/dsd-fme](https://github.com/lwvmobile/dsd-fme) | DMR、P25 Phase 1、dPMR、NXDN96 的 48 kHz 鉴频 WAV 解码 | `/usr/local/bin/dsd-fme` |
+| tetra-kit | [GitLab：larryth/tetra-kit](https://gitlab.com/larryth/tetra-kit) | TETRA TMO hard bits 经 `decoder/recorder` 输出 8 kHz WAV | `tetra_tmo/external/tetra-kit/` |
+
+
+后端严格按制式路由：四种 4FSK 制式只进入 DSD-FME，TETRA TMO 只进入 tetra-kit；TETRA DMO 当前仅输出 SCH/S 参数。外部后端缺失或失败时不会跨制式回退。详细适配和版本边界见 [MATLAB 工具箱审计](docs/architecture/MATLAB工具箱使用与替代审计.md)与 [DSD-FME 音频输出机制](docs/research/DSD-FME音频输出机制.md)。
 
 ## 离线信号输入
 
